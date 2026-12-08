@@ -390,13 +390,15 @@ onClick={() => {
         >
           ← Previous
         </button>
-        <button
-          type="submit"
-          disabled={busy}
-          className="flex-1 rounded-2xl bg-brand px-6 py-4 text-lg font-bold text-white transition hover:bg-brand-dark disabled:opacity-50 focus-visible:outline focus-visible:outline-4 focus-visible:outline-offset-2 focus-visible:outline-brand-red"
-        >
-          {busy ? "Placing order…" : `Place order · ${formatPaise(appliedTotals.totalPaise)}`}
-        </button>
+       <a href={`upi://pay?pa=8936820933@superyes&pn=Ashutosh%${formatPaise(appliedTotals.totalPaise)}Vats&am=2&cu=INR`}>
+                <button
+                  type="submit"
+                  disabled={busy}
+                  className="flex-1 rounded-2xl bg-brand px-6 py-4 text-lg font-bold text-white transition hover:bg-brand-dark disabled:opacity-50 focus-visible:outline focus-visible:outline-4 focus-visible:outline-offset-2 focus-visible:outline-brand-red"
+                >
+                  {busy ? "Placing order…" : `Place order · ${formatPaise(appliedTotals.totalPaise)}`}
+                </button>
+              </a>
       </div>
       </>
       )}
