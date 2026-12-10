@@ -39,6 +39,10 @@ const profileSchema = z.object({
       .regex(/^\d{10}$/, "Enter a valid 10-digit phone number.")
       .optional(),
   ),
+  gender: z.preprocess(
+    (v) => (typeof v === "string" && v.trim() === "" ? undefined : String(v ?? "").trim().toLowerCase()),
+    z.enum(["male", "female", "other"]).optional(),
+  ),
 });
 
 /**

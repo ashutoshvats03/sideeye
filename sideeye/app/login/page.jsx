@@ -1,4 +1,5 @@
 import Image from "next/image";
+import { brandAssetUrl } from "../../lib/images.js";
 import { resolveErrorMessage } from "../../lib/login-errors.js";
 import { sanitizeCallbackUrl } from "../../lib/protected.js";
 import { signInAction } from "../actions.js";
@@ -22,7 +23,7 @@ export default async function LoginPage({ searchParams }) {
     <div className="flex flex-col items-center justify-center px-6 py-16">
       <div className="w-full max-w-md text-center">
         <Image
-          src="https://pub-7da2b46a971b4215a26bfa306fa51d1d.r2.dev/mvqtbjxa-8fc6fa55b47b-logo-lockup-red.png"
+          src={brandAssetUrl("assets/logo_white_red.PNG")}
           alt="SideEye"
           width={112}
           height={112}

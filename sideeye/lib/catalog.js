@@ -13,6 +13,17 @@
 export const PRODUCT_VIBES = ["Eye Special", "Funky", "Queen", "Slay", "Baddie"];
 
 /**
+ * Strip internal SKU/code prefixes like "Earring-004-Emerald Stem Tulip"
+ * (code + numeric index before the second hyphen) so shoppers see "Emerald Stem Tulip".
+ */
+export function formatProductName(name) {
+  const raw = String(name ?? "").trim();
+  if (!raw) return "";
+  const match = raw.match(/^[a-z0-9\s]+-\d+-(.+)$/i);
+  return match ? match[1].trim() : raw;
+}
+
+/**
  * Toggle one vibe in a selection list. Pure so the admin form's pill
  * behaviour is unit tested: the form must use a real state updater with
  * this, never pass an updater function into its patch-style `set`.

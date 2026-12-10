@@ -1,6 +1,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import ProductCard from "./ProductCard.jsx";
+import { formatProductName } from "../lib/catalog.js";
 
 /**
  * Static, server-rendered home page sections.
@@ -90,35 +91,37 @@ export function ShopByCategory({ categories }) {
     >
       <ul className="grid grid-cols-2 gap-4 md:grid-cols-3 md:gap-6">
         {categories.map((category) => (
-          <li key={category.id}>
-            <Link
-              href={`/shop?category=${category.slug}`}
-              className="group relative block overflow-hidden rounded-2xl border border-border-brand focus-visible:outline focus-visible:outline-4 focus-visible:outline-offset-2 focus-visible:outline-brand"
-            >
-              <div className="relative aspect-[4/5] w-full overflow-hidden bg-surface">
-                {category.image ? (
-                  <Image
-                    src={category.image}
-                    alt={category.name}
-                    width={800}
-                    height={1000}
-                    sizes="(min-width: 768px) 30vw, 50vw"
-                    className="h-full w-full object-cover transition duration-300 group-hover:scale-105"
-                  />
-                ) : null}
-              </div>
-              <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-neutral-900/85 to-transparent p-4">
-                <p className="text-lg font-black text-white">{category.name}</p>
-                <p className="text-xs font-semibold text-white/80">
-                  {category.productCount === 0
-                    ? "Coming soon"
-                    : `${category.productCount} ${
-                        category.productCount === 1 ? "piece" : "pieces"
+          // (category.image != None) && (
+
+            <li key={category.id}>
+              <Link
+                href={`/shop?category=${category.slug}`}
+                className="group relative block overflow-hidden rounded-2xl border border-border-brand focus-visible:outline focus-visible:outline-4 focus-visible:outline-offset-2 focus-visible:outline-brand"
+              >
+                <div className="relative aspect-[4/5] w-full overflow-hidden bg-surface">
+                  {category.image ? (
+                    <Image
+                      src={category.image}
+                      alt={category.name}
+                      width={800}
+                      height={1000}
+                      sizes="(min-width: 768px) 30vw, 50vw"
+                      className="h-full w-full object-cover transition duration-300 group-hover:scale-105"
+                    />
+                  ) : null}
+                </div>
+                <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-neutral-900/85 to-transparent p-4">
+                  <p className="text-lg font-black text-white">{category.name}</p>
+                  <p className="text-xs font-semibold text-white/80">
+                    {category.productCount === 0
+                      ? "Coming soon"
+                      : `${category.productCount} ${category.productCount === 1 ? "piece" : "pieces"
                       }`}
-                </p>
-              </div>
-            </Link>
-          </li>
+                  </p>
+                </div>
+              </Link>
+            </li>
+          // )
         ))}
       </ul>
     </Section>
@@ -198,7 +201,7 @@ export function ReviewsStrip({ reviews }) {
                     href={`/product/${review.product.slug}`}
                     className="underline hover:text-brand-dark"
                   >
-                    {review.product.name}
+                    {formatProductName(review.product.name)}
                   </Link>
                 </span>
               ) : null}
@@ -211,32 +214,73 @@ export function ReviewsStrip({ reviews }) {
 }
 
 /**
- * Photo grid.
- *
- * A fixed grid of square-cropped tiles: mixing portrait and landscape source photos into
- * one ragged masonry grid is what causes layout shift, so every tile reserves the same
- * box before its image arrives.
+ * Infinite carousel for "The full drop" (Eye Special & Baddie pieces).
+ * Renders a duplicated seamless track that pauses on hover/focus and links
+ * every tile directly to its product page.
  */
 export function PhotoGallery({ images = [] }) {
   if (images.length === 0) return null;
 
+  // Ensure the base track is wide enough on large screens before duplicating for the -50% loop.
+  const baseTrack = [];
+  while (baseTrack.length < Math.max(images.length, 6)) {
+    baseTrack.push(...images);
+  }
+  const loopTrack = [...baseTrack, ...baseTrack];
+
   return (
     <Section id="gallery" title="The full drop">
-      <ul className="grid grid-cols-2 gap-3 md:grid-cols-4 md:gap-4">
-        {images.map((image, i) => (
-          <li key={image.src} className="relative aspect-square overflow-hidden rounded-xl bg-surface">
-            <Image
-              src={image.src}
-              alt={image.alt}
-              width={600}
-              height={600}
-              loading="lazy"
-              sizes="(min-width: 768px) 25vw, 50vw"
-              className="h-full w-full object-cover"
-            />
-          </li>
-        ))}
-      </ul>
+      <div
+        role="region"
+        aria-roledescription="carousel"
+        aria-label="The full drop — Eye Special and Baddie picks"
+        className="relative overflow-hidden py-1"
+      >
+        <ul className="animate-drop-marquee gap-4">
+          {loopTrack.map((image, i) => {
+            const isDuplicate = i >= baseTrack.length;
+            const vibeLabel = (image.vibes ?? []).find(
+              (v) => v === "Eye Special" || v === "Baddie",
+            );
+            return (
+              <li
+                key={`${image.href || image.src}-${i}`}
+                aria-hidden={isDuplicate ? "true" : undefined}
+                className="w-52 shrink-0 sm:w-60 md:w-64"
+              >
+                <Link
+                  href={image.href || "/shop"}
+                  tabIndex={isDuplicate ? -1 : undefined}
+                  className="group block overflow-hidden rounded-2xl border border-border-brand bg-white transition hover:border-brand focus-visible:outline focus-visible:outline-4 focus-visible:outline-offset-2 focus-visible:outline-brand"
+                >
+                  <div className="relative aspect-square w-full overflow-hidden bg-surface">
+                    <Image
+                      src={image.src}
+                      alt={image.alt}
+                      width={500}
+                      height={500}
+                      loading="lazy"
+                      decoding="async"
+                      sizes="(min-width: 768px) 256px, 208px"
+                      className="h-full w-full object-cover transition duration-300 group-hover:scale-105"
+                    />
+                    {vibeLabel ? (
+                      <span className="absolute left-3 top-3 rounded-full bg-white/90 px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wide text-brand-dark ring-1 ring-border-brand">
+                        {vibeLabel}
+                      </span>
+                    ) : null}
+                  </div>
+                  {image.name ? (
+                    <p className="truncate px-3 py-2.5 text-sm font-bold text-neutral-900 group-hover:text-brand-dark">
+                      {image.name}
+                    </p>
+                  ) : null}
+                </Link>
+              </li>
+            );
+          })}
+        </ul>
+      </div>
     </Section>
   );
 }

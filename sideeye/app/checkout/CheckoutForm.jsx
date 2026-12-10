@@ -1,9 +1,13 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { startTransition, useEffect, useMemo, useState } from "react";
+import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { formatPaise } from "../../lib/money.js";
-import { addItem } from "../../lib/cart-storage.js";
+import { computeTotals } from "../../lib/pricing.js";
+import { formatProductName } from "../../lib/catalog.js";
+import { brandAssetUrl } from "../../lib/images.js";
+import { addItem, removeItem, clearCart } from "../../lib/cart-storage.js";
 import {
   DRAFT_KEY,
   parseDraft,
@@ -20,7 +24,37 @@ function loadDraft() {
   }
 }
 
-export default function CheckoutForm({ lines, totals, suggestions, user, placeOrder, savedAddresses }) {
+const LOGO_URL = brandAssetUrl("assets/logo.PNG");
+
+function buildWhatsAppUrl({ whatsappNumber, orderNumber, totalPaise, lines, customerName }) {
+  const itemLines = lines.map((l) => `• ${l.name} × ${l.qty}`).join("\n");
+  const message = [
+    `Hi SideEye! I just placed order *${orderNumber}* for *${formatPaise(totalPaise)}*.`,
+    customerName ? `Name: ${customerName}` : null,
+    "",
+    "Items:",
+    itemLines,
+    "",
+    "Please share the payment details to complete my order.",
+  ]
+    .filter((line) => line !== null)
+    .join("\n");
+
+  const params = new URLSearchParams();
+  if (whatsappNumber) params.set("phone", whatsappNumber);
+  params.set("text", message);
+  return `https://api.whatsapp.com/send?${params.toString()}`;
+}
+
+export default function CheckoutForm({
+  lines,
+  totals,
+  suggestions,
+  user,
+  placeOrder,
+  savedAddresses,
+  whatsappNumber = "",
+}) {
   const router = useRouter();
   const saved = Array.isArray(savedAddresses) ? savedAddresses : [];
   // Draft-first init: a shopper who leaves checkout for the cart (qty change)
@@ -43,11 +77,92 @@ export default function CheckoutForm({ lines, totals, suggestions, user, placeOr
     ...(loadDraft()?.address ?? {}),
   }));
   const [couponCode, setCouponCode] = useState(() => loadDraft()?.couponCode ?? "");
+  const [couponState, setCouponState] = useState(null);
   const [couponMessage, setCouponMessage] = useState(null);
-  const [appliedTotals, setAppliedTotals] = useState(totals);
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
   const [step, setStep] = useState(1);
+  const [whatsappRedirect, setWhatsappRedirect] = useState(null);
+  const [pinnedSuggestions, setPinnedSuggestions] = useState([]);
+  const [optimisticOps, setOptimisticOps] = useState({});
+
+  const effectiveLines = useMemo(() => {
+    const base = lines.filter((l) => optimisticOps[l.slug]?.type !== "remove");
+    for (const [slug, op] of Object.entries(optimisticOps)) {
+      if (op.type === "add" && !base.some((l) => l.slug === slug)) {
+        base.push({ ...op.item, qty: 1 });
+      }
+    }
+    return base;
+  }, [lines, optimisticOps]);
+
+  const effectiveBaseTotals = useMemo(
+    () =>
+      Object.keys(optimisticOps).length === 0
+        ? totals
+        : computeTotals(
+            effectiveLines.map((l) => ({ pricePaise: l.pricePaise, qty: l.qty })),
+            null,
+          ),
+    [optimisticOps, totals, effectiveLines],
+  );
+
+  const appliedTotals = couponState?.totals ?? effectiveBaseTotals;
+  const activeCouponCode = couponState?.code ?? null;
+
+  // Re-evaluate an active coupon whenever cart lines change (e.g. adding "Complete the look" items).
+  useEffect(() => {
+    if (!activeCouponCode) return undefined;
+    let cancelled = false;
+    fetch("/api/coupon", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        code: activeCouponCode,
+        items: effectiveLines.map((l) => ({ slug: l.slug, qty: l.qty })),
+      }),
+    })
+      .then((res) => res.json())
+      .then((data) => {
+        if (cancelled) return;
+        if (data.ok) {
+          setCouponState({ code: activeCouponCode, totals: data.totals });
+          setCouponMessage(`Coupon applied: -${formatPaise(data.totals.discountPaise)}`);
+        } else {
+          setCouponState(null);
+          setCouponMessage(data.error);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setCouponState(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [effectiveLines, activeCouponCode]);
+
+  function markWhatsAppRedirected(orderNumber) {
+    clearCart();
+    fetch("/api/orders/whatsapp-redirect", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ orderNumber }),
+      keepalive: true,
+    }).catch(() => {});
+  }
+
+  useEffect(() => {
+    if (!whatsappRedirect) return undefined;
+    if (whatsappRedirect.seconds <= 0) {
+      markWhatsAppRedirected(whatsappRedirect.orderNumber);
+      window.location.assign(whatsappRedirect.url);
+      return undefined;
+    }
+    const timer = window.setTimeout(() => {
+      setWhatsappRedirect((prev) => (prev ? { ...prev, seconds: prev.seconds - 1 } : null));
+    }, 1000);
+    return () => window.clearTimeout(timer);
+  }, [whatsappRedirect]);
 
   // Persist the draft on every change so navigating away never loses it.
   useEffect(() => {
@@ -80,15 +195,15 @@ export default function CheckoutForm({ lines, totals, suggestions, user, placeOr
     const res = await fetch("/api/coupon", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ code: couponCode, items: lines.map((l) => ({ slug: l.slug, qty: l.qty })) }),
+      body: JSON.stringify({ code: couponCode, items: effectiveLines.map((l) => ({ slug: l.slug, qty: l.qty })) }),
     });
     const data = await res.json();
     if (data.ok) {
+      setCouponState({ code: couponCode.trim(), totals: data.totals });
       setCouponMessage(`Coupon applied: -${formatPaise(data.totals.discountPaise)}`);
-      setAppliedTotals(data.totals);
     } else {
+      setCouponState(null);
       setCouponMessage(data.error);
-      setAppliedTotals(totals);
     }
   }
 
@@ -96,7 +211,10 @@ export default function CheckoutForm({ lines, totals, suggestions, user, placeOr
     e.preventDefault();
     setError(null);
     setBusy(true);
-    const idempotencyKey = crypto.randomUUID();
+    const idempotencyKey =
+      typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+        ? crypto.randomUUID()
+        : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
     // Saved-address path sends ONLY the id — the server resolves it
     // owner-scoped and freezes it into addressSnapshot. The new-address path
     // sends the inline fields, which the server validates AND saves to the
@@ -105,22 +223,40 @@ export default function CheckoutForm({ lines, totals, suggestions, user, placeOr
       selectedId === "new"
         ? { address }
         : { addressId: selectedId };
-    const result = await placeOrder({
-      items: lines.map((l) => ({ slug: l.slug, qty: l.qty })),
-      ...payload,
-      couponCode: couponCode.trim(),
-      idempotencyKey,
-    });
-    setBusy(false);
-    if (result.ok) {
-      try {
-        window.localStorage.removeItem(DRAFT_KEY);
-      } catch {
-        // Harmless — a stale draft just preselects next time.
+    try {
+      const result = await placeOrder({
+        items: effectiveLines.map((l) => ({ slug: l.slug, qty: l.qty })),
+        ...payload,
+        couponCode: couponCode.trim(),
+        idempotencyKey,
+      });
+      if (result?.ok) {
+        try {
+          window.localStorage.removeItem(DRAFT_KEY);
+        } catch {
+          // Harmless — a stale draft just preselects next time.
+        }
+        const selectedAddr =
+          selectedId === "new" ? address : saved.find((a) => a.id === selectedId);
+        const url = buildWhatsAppUrl({
+          whatsappNumber,
+          orderNumber: result.orderNumber,
+          totalPaise: appliedTotals.totalPaise,
+          lines: effectiveLines,
+          customerName: selectedAddr?.name || user?.name || "",
+        });
+        setWhatsappRedirect({
+          orderNumber: result.orderNumber,
+          url,
+          seconds: 3,
+        });
+      } else {
+        setError(result?.error || "Could not place order. Please try again.");
       }
-      router.push(`/order-success?order=${result.orderNumber}`);
-    } else {
-      setError(result.error);
+    } catch (err) {
+      setError(err?.message || "Network error while placing order. Please try again.");
+    } finally {
+      setBusy(false);
     }
   }
 
@@ -322,7 +458,7 @@ export default function CheckoutForm({ lines, totals, suggestions, user, placeOr
             onChange={(e) => {
               setCouponCode(e.target.value);
               if (!e.target.value.trim()) {
-                setAppliedTotals(totals);
+                setCouponState(null);
                 setCouponMessage(null);
               }
             }}
@@ -347,31 +483,64 @@ export default function CheckoutForm({ lines, totals, suggestions, user, placeOr
         )}
       </section>
 
-      {suggestions.length > 0 && (
-        <section aria-labelledby="suggestions-heading">
-          <h2 id="suggestions-heading" className="font-display text-xl font-bold">
-            Complete the look
-          </h2>
-          <ul className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
-            {suggestions.map((s) => (
-              <li key={s.slug} className="rounded-2xl bg-surface p-3 ring-1 ring-neutral-200">
-                <p className="truncate text-sm font-semibold">{s.name}</p>
-                <p className="text-sm text-neutral-600">{formatPaise(s.pricePaise)}</p>
-                <button
-                  type="button"
-onClick={() => {
-                  addItem(s.slug, 1, { maxQty: 99 });
-                  router.refresh();
-                }}
-                  className="mt-2 w-full rounded-lg border-2 border-neutral-900 py-1.5 text-sm font-bold transition hover:bg-neutral-900 hover:text-white focus-visible:outline focus-visible:outline-4 focus-visible:outline-offset-2 focus-visible:outline-brand-red"
-                >
-                  Add
-                </button>
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
+      {(() => {
+        const railSuggestions = [...pinnedSuggestions];
+        for (const s of suggestions) {
+          if (!railSuggestions.some((x) => x.slug === s.slug)) {
+            railSuggestions.push(s);
+          }
+        }
+        if (railSuggestions.length === 0) return null;
+        return (
+          <section aria-labelledby="suggestions-heading">
+            <h2 id="suggestions-heading" className="font-display text-xl font-bold">
+              Complete the look
+            </h2>
+            <ul className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
+              {railSuggestions.map((s) => {
+                const inCart = effectiveLines.some((l) => l.slug === s.slug);
+                return (
+                  <li key={s.slug} className="rounded-2xl bg-surface p-3 ring-1 ring-neutral-200">
+                    <p className="truncate text-sm font-semibold">
+                      {formatProductName(s.name)}
+                    </p>
+                    <p className="text-sm text-neutral-600">{formatPaise(s.pricePaise)}</p>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (inCart) {
+                          setOptimisticOps((prev) => ({
+                            ...prev,
+                            [s.slug]: { type: "remove" },
+                          }));
+                          removeItem(s.slug);
+                        } else {
+                          setPinnedSuggestions((prev) =>
+                            prev.some((x) => x.slug === s.slug) ? prev : [...prev, s],
+                          );
+                          setOptimisticOps((prev) => ({
+                            ...prev,
+                            [s.slug]: { type: "add", item: s },
+                          }));
+                          addItem(s.slug, 1, { maxQty: 99 });
+                        }
+                        startTransition(() => router.refresh());
+                      }}
+                      className={`mt-2 w-full rounded-lg border-2 border-brand py-1.5 text-sm font-bold transition focus-visible:outline focus-visible:outline-4 focus-visible:outline-offset-2 focus-visible:outline-brand-red ${
+                        inCart
+                          ? "bg-white text-brand hover:bg-surface"
+                          : "bg-brand text-white hover:bg-brand-dark"
+                      }`}
+                    >
+                      {inCart ? "Remove" : "Add"}
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          </section>
+        );
+      })()}
 
       {error && (
         <p role="alert" className="rounded-2xl bg-red-50 px-4 py-3 text-sm font-semibold text-red-800">
@@ -406,10 +575,10 @@ onClick={() => {
       <aside className="rounded-3xl bg-surface p-6 ring-1 ring-neutral-200 h-fit">
         <h2 className="font-display text-xl font-bold">Order summary</h2>
         <dl className="mt-4 space-y-3 text-sm">
-          {lines.map((l) => (
+          {effectiveLines.map((l) => (
             <div key={l.slug} className="flex justify-between">
               <dt>
-                {l.name} × {l.qty}
+                {formatProductName(l.name)} × {l.qty}
               </dt>
               <dd className="font-semibold">{formatPaise(l.pricePaise * l.qty)}</dd>
             </div>
@@ -436,6 +605,60 @@ onClick={() => {
           </div>
         </dl>
       </aside>
+
+      {whatsappRedirect && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="whatsapp-modal-title"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-neutral-950/60 p-4 backdrop-blur-sm"
+        >
+          <div className="w-full max-w-md rounded-3xl border border-border-brand bg-white p-6 text-center shadow-2xl sm:p-8">
+            <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl bg-surface p-2 ring-1 ring-border-brand">
+              <Image
+                src={LOGO_URL}
+                alt="SideEye"
+                width={96}
+                height={96}
+                className="h-12 w-auto object-contain"
+              />
+            </div>
+
+            <p className="mt-4 inline-block rounded-full bg-surface px-3 py-1 text-xs font-bold uppercase tracking-widest text-brand-dark ring-1 ring-border-brand">
+              Order {whatsappRedirect.orderNumber} · {formatPaise(appliedTotals.totalPaise)}
+            </p>
+
+            <h2
+              id="whatsapp-modal-title"
+              className="mt-3 font-display text-2xl font-black text-neutral-900"
+            >
+              Completing your order on WhatsApp
+            </h2>
+
+            <p className="mt-3 text-sm leading-relaxed text-neutral-700">
+              We don&apos;t have a payment gateway yet, so we are redirecting you to our
+              WhatsApp to complete your payment there. We are a new brand — thank you so
+              much for supporting us!
+            </p>
+
+            <p className="mt-4 text-xs font-bold text-brand-red">
+              {whatsappRedirect.seconds > 0
+                ? `Redirecting to WhatsApp in ${whatsappRedirect.seconds}s…`
+                : "Opening WhatsApp…"}
+            </p>
+
+            <div className="mt-5 flex flex-col gap-2.5">
+              <a
+                href={whatsappRedirect.url}
+                onClick={() => markWhatsAppRedirected(whatsappRedirect.orderNumber)}
+                className="inline-flex w-full items-center justify-center rounded-2xl bg-[#25D366] px-5 py-3.5 text-sm font-extrabold text-neutral-950 transition hover:brightness-95 focus-visible:outline focus-visible:outline-4 focus-visible:outline-offset-2 focus-visible:outline-brand-red"
+              >
+                Continue to WhatsApp
+              </a>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -18,7 +18,7 @@ import { prisma } from "../lib/prisma.js";
 import { getCurrentUser } from "../lib/guards.js";
 import { isAdminRole } from "../lib/roles.js";
 import { validateProductInput } from "../lib/product-input.js";
-import { saveImage, MAX_IMAGE_BYTES } from "../lib/storage.js";
+import { saveImageVariants, MAX_IMAGE_BYTES } from "../lib/storage.js";
 
 async function requireAdminAction() {
   const user = await getCurrentUser();
@@ -45,7 +45,11 @@ export async function createProduct(input) {
 
   const checked = validateProductInput(input);
   if (!checked.ok) return { ok: false, error: checked.error };
-  const data = checked.data;
+  const data = {
+    ...checked.data,
+    isActive:
+      checked.data.isActive && checked.data.pricePaise > 0 && checked.data.stockQty > 0,
+  };
 
   const category = await prisma.category.findUnique({
     where: { id: data.categoryId },
@@ -60,8 +64,18 @@ export async function createProduct(input) {
   if (clash) return { ok: false, error: "That slug is already in use." };
 
   const created = await prisma.product.create({ data });
+  const catProductCount = await prisma.product.count({
+    where: { categoryId: data.categoryId },
+  });
+  if (catProductCount === 1 && data.images.length > 0) {
+    await prisma.category.update({
+      where: { id: data.categoryId },
+      data: { image: data.images[0] },
+    });
+  }
   revalidatePath("/admin/products");
   revalidatePath("/shop");
+  revalidatePath("/");
   return { ok: true, id: created.id };
 }
 
@@ -83,6 +97,16 @@ export async function updateProduct(input) {
 
   const existing = await prisma.product.findUnique({ where: { id } });
   if (!existing) return { ok: false, error: "Product not found." };
+
+  if (data.pricePaise <= 0 || data.stockQty <= 0) {
+    data.isActive = false;
+  } else if (
+    (existing.pricePaise <= 0 || existing.stockQty <= 0) &&
+    data.images.length > 0
+  ) {
+    // Product was hidden while waiting for price/stock; display it now that both are set.
+    data.isActive = true;
+  }
 
   const category = await prisma.category.findUnique({
     where: { id: data.categoryId },
@@ -182,8 +206,10 @@ export async function uploadProductImage(formData) {
 
   try {
     const buffer = Buffer.from(await file.arrayBuffer());
-    const url = await saveImage(buffer, file.name || "upload.png");
-    return { ok: true, url };
+    const { fullUrl } = await saveImageVariants(buffer, file.name || "upload.png", {
+      folder: "phtotoshoot",
+    });
+    return { ok: true, url: fullUrl };
   } catch (err) {
     return { ok: false, error: err?.message || "Upload failed." };
   }

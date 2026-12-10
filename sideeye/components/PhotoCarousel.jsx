@@ -101,7 +101,7 @@ export default function PhotoCarousel({ slides = [] }) {
         >
           {slides.map((slide, i) => (
             <li
-              key={slide.href ?? i}
+              key={`${slide.src ?? slide.href ?? "slide"}-${i}`}
               role="group"
               aria-roledescription="slide"
               aria-label={`${i + 1} of ${count}`}
@@ -140,7 +140,7 @@ export default function PhotoCarousel({ slides = [] }) {
             <div className="mt-4 flex justify-center gap-2">
               {slides.map((slide, i) => (
                 <button
-                  key={`dot-${slide.href ?? i}`}
+                  key={`dot-${slide.src ?? slide.href ?? "slide"}-${i}`}
                   type="button"
                   onClick={() => goTo(i)}
                   aria-label={`Go to photo ${i + 1}`}

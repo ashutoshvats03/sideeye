@@ -8,7 +8,7 @@
  * error. Coupon codes are immutable after creation.
  */
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { formatPaise } from "../../../lib/money.js";
 import {
   couponFormToPayload,
@@ -19,8 +19,6 @@ import {
   createCoupon,
   updateCoupon,
   setCouponActive,
-  assignCouponToUser,
-  assignCouponToAllUsers,
 } from "../../../actions/admin-ops.js";
 
 const inputCls =
@@ -32,10 +30,33 @@ export default function CouponManager({ initialCoupons }) {
   const [form, setForm] = useState(emptyCouponForm);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState(null);
-  const [assign, setAssign] = useState({ couponId: "", userEmail: "", forAll: false });
-  const [assignBusy, setAssignBusy] = useState(false);
+  const [audienceCount, setAudienceCount] = useState(null);
 
   const set = (patch) => setForm((f) => ({ ...f, ...patch }));
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch("/api/admin/coupons/preview-audience", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        targetMode: form.targetMode,
+        targetOrderCount: form.targetOrderCount,
+        targetGender: form.targetGender,
+        targetEmails: form.targetEmails,
+      }),
+    })
+      .then((res) => res.json())
+      .then((data) => {
+        if (!cancelled && data?.ok) {
+          setAudienceCount(data.count);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [form.targetMode, form.targetOrderCount, form.targetGender, form.targetEmails]);
 
   function startEdit(c) {
     setEditingId(c.id);
@@ -84,32 +105,6 @@ export default function CouponManager({ initialCoupons }) {
       return;
     }
     setCoupons((list) => list.map((x) => (x.id === c.id ? { ...x, isActive: !c.isActive } : x)));
-  }
-
-  async function handleAssign(e) {
-    e.preventDefault();
-    if (!assign.couponId) return;
-    if (!assign.forAll && !assign.userEmail.trim()) return;
-    setAssignBusy(true);
-    setMessage(null);
-    const result = assign.forAll
-      ? await assignCouponToAllUsers({ couponId: assign.couponId })
-      : await assignCouponToUser({
-          couponId: assign.couponId,
-          userEmail: assign.userEmail.trim(),
-        });
-    setAssignBusy(false);
-    if (!result.ok) {
-      setMessage({ ok: false, text: result.error });
-      return;
-    }
-    setMessage({
-      ok: true,
-      text: assign.forAll
-        ? `Assigned to all users${result.count != null ? ` (${result.count})` : ""}.`
-        : `Assigned to ${assign.userEmail.trim()}.`,
-    });
-    setAssign({ couponId: "", userEmail: "", forAll: false });
   }
 
   return (
@@ -201,6 +196,76 @@ export default function CouponManager({ initialCoupons }) {
             />
           </label>
         </div>
+        {/* Unified Audience Targeting */}
+        <div className="mt-4 rounded-xl border border-neutral-200 bg-neutral-50/70 p-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-sm font-bold">Who can use this coupon</span>
+            {audienceCount !== null && (
+              <span className="rounded-full bg-white px-3 py-0.5 text-xs font-bold text-neutral-800 ring-1 ring-neutral-200">
+                Matches {audienceCount} user(s)
+              </span>
+            )}
+          </div>
+          <div className="mt-2 grid gap-3 sm:grid-cols-2">
+            <label className="block text-sm">
+              <span className="font-semibold">Audience segment</span>
+              <select
+                className={inputCls}
+                value={form.targetMode}
+                onChange={(e) => set({ targetMode: e.target.value })}
+              >
+                <option value="all">All users</option>
+                <option value="orders_lt">Users with less than X orders</option>
+                <option value="orders_gt">Users with more than Y orders</option>
+                <option value="gender">Gender (Male / Female)</option>
+                <option value="users">Specific user emails</option>
+              </select>
+            </label>
+
+            {(form.targetMode === "orders_lt" || form.targetMode === "orders_gt") && (
+              <label className="block text-sm">
+                <span className="font-semibold">
+                  {form.targetMode === "orders_lt" ? "Less than X orders" : "More than Y orders"}
+                </span>
+                <input
+                  className={inputCls}
+                  type="number"
+                  min="0"
+                  value={form.targetOrderCount}
+                  onChange={(e) => set({ targetOrderCount: e.target.value })}
+                  required
+                />
+              </label>
+            )}
+
+            {form.targetMode === "gender" && (
+              <label className="block text-sm">
+                <span className="font-semibold">Gender</span>
+                <select
+                  className={inputCls}
+                  value={form.targetGender}
+                  onChange={(e) => set({ targetGender: e.target.value })}
+                >
+                  <option value="female">Female</option>
+                  <option value="male">Male</option>
+                </select>
+              </label>
+            )}
+
+            {form.targetMode === "users" && (
+              <label className="block text-sm sm:col-span-2">
+                <span className="font-semibold">User emails (comma-separated)</span>
+                <input
+                  className={inputCls}
+                  value={form.targetEmails}
+                  onChange={(e) => set({ targetEmails: e.target.value })}
+                  placeholder="shopper1@example.com, shopper2@example.com"
+                />
+              </label>
+            )}
+          </div>
+        </div>
+
         <label className="mt-3 flex items-center gap-2 text-sm font-bold">
           <input type="checkbox" checked={form.isActive} onChange={(e) => set({ isActive: e.target.checked })} />
           Active
@@ -225,55 +290,6 @@ export default function CouponManager({ initialCoupons }) {
         </div>
       </form>
 
-      <form onSubmit={handleAssign} className="mt-4 rounded-2xl border border-neutral-200 p-4">
-        <h2 className="font-display text-xl font-extrabold">Assign to a user</h2>
-        <div className="mt-3 grid gap-3 sm:grid-cols-2">
-          <label className="block text-sm">
-            <span className="font-bold">Coupon</span>
-            <select
-              className={inputCls}
-              value={assign.couponId}
-              onChange={(e) => setAssign((a) => ({ ...a, couponId: e.target.value }))}
-              required
-            >
-              <option value="">Choose…</option>
-              {coupons.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.code}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="block text-sm">
-            <span className="font-bold">User email</span>
-            <input
-              className={inputCls}
-              type="email"
-              value={assign.userEmail}
-              onChange={(e) => setAssign((a) => ({ ...a, userEmail: e.target.value }))}
-              required={!assign.forAll}
-              disabled={assign.forAll}
-              placeholder="shopper@example.com"
-            />
-          </label>
-        </div>
-        <label className="mt-2 flex items-center gap-2 text-sm font-bold">
-          <input
-            type="checkbox"
-            checked={assign.forAll}
-            onChange={(e) => setAssign((a) => ({ ...a, forAll: e.target.checked }))}
-          />
-          All users
-        </label>
-        <button
-          type="submit"
-          disabled={assignBusy}
-          className="mt-3 rounded-full bg-neutral-900 px-5 py-2 text-sm font-bold text-white disabled:opacity-50"
-        >
-          {assignBusy ? "Assigning…" : "Assign coupon"}
-        </button>
-      </form>
-
       <ul className="mt-6 divide-y divide-neutral-100 rounded-2xl border border-neutral-200">
         {coupons.map((c) => (
           <li key={c.id} className="flex items-center justify-between gap-2 px-4 py-3 text-sm">
@@ -291,7 +307,17 @@ export default function CouponManager({ initialCoupons }) {
                 {" · "}min {formatPaise(c.minOrderPaise)}
                 {c.maxDiscountPaise != null ? ` · cap ${formatPaise(c.maxDiscountPaise)}` : ""}
                 {" · "}used {c.usedCount}{c.usageLimit != null ? `/${c.usageLimit}` : ""}
-                {" · "}{c._count.userCoupons} assigned · {c._count.orders} orders
+                {" · "}
+                {c.targetMode === "orders_lt"
+                  ? `orders < ${c.targetOrderCount}`
+                  : c.targetMode === "orders_gt"
+                    ? `orders > ${c.targetOrderCount}`
+                    : c.targetMode === "gender"
+                      ? `gender: ${c.targetGender}`
+                      : c.targetMode === "users"
+                        ? `${c._count.userCoupons} specific user(s)`
+                        : "all users"}
+                {" · "}{c._count.orders} orders
               </p>
             </div>
             <div className="flex shrink-0 gap-2 text-xs font-bold">

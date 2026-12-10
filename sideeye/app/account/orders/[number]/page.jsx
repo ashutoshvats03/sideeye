@@ -7,6 +7,11 @@ import { formatPaise } from "../../../../lib/money.js";
 import { normaliseTimeline } from "../../../../lib/timeline.js";
 import { pendingReviewItems } from "../../../../lib/review-nudge.js";
 import { cancelOrder } from "../../../../actions/checkout.js";
+import ReorderButton from "../../../../components/ReorderButton.jsx";
+import {
+  buildOrderWhatsAppUrl,
+  processDuePaymentReminders,
+} from "../../../../lib/payment-reminders.js";
 
 export const dynamic = "force-dynamic";
 
@@ -38,11 +43,18 @@ function SnapshotAddress({ snap }) {
  */
 export default async function AccountOrderDetailPage({ params }) {
   const user = await requireUser("/account/orders");
+  await processDuePaymentReminders().catch(() => {});
   const { number } = await params;
 
   const order = await prisma.order.findFirst({
     where: { number, userId: user.id },
-    include: { items: { include: { product: { select: { slug: true, isActive: true } } } } },
+    include: {
+      items: {
+        include: {
+          product: { select: { slug: true, stockQty: true, isActive: true } },
+        },
+      },
+    },
   });
   if (!order) notFound();
 
@@ -105,6 +117,61 @@ export default async function AccountOrderDetailPage({ params }) {
           {order.status}
         </span>
       </div>
+
+      {order.status === "pending" && ["waiting", "pending"].includes(order.paymentStatus) ? (
+        <section
+          aria-label="Payment required"
+          className="mt-4 rounded-3xl border border-amber-300 bg-amber-50 p-6 ring-1 ring-amber-200"
+        >
+          <p className="text-xs font-bold uppercase tracking-widest text-amber-800">
+            Payment waiting
+          </p>
+          <h2 className="mt-1 font-display text-xl font-bold text-neutral-900">
+            Please pay {formatPaise(order.totalPaise)} to confirm your order
+          </h2>
+          <p className="mt-2 text-sm text-neutral-700">
+            Your order <strong>{order.number}</strong> is waiting for payment confirmation.
+            Complete your payment on WhatsApp and our team will confirm it right away.
+          </p>
+          <a
+            href={buildOrderWhatsAppUrl({
+              orderNumber: order.number,
+              totalPaise: order.totalPaise,
+              items: order.items,
+              customerName: user.name || "",
+            })}
+            className="mt-4 inline-flex items-center justify-center rounded-2xl bg-[#25D366] px-5 py-3 text-sm font-extrabold text-neutral-950 transition hover:brightness-95"
+          >
+            Pay {formatPaise(order.totalPaise)} on WhatsApp
+          </a>
+        </section>
+      ) : order.paymentStatus === "paid" ? (
+        <section
+          aria-label="Order confirmation"
+          className="mt-4 rounded-3xl border border-green-300 bg-green-50 p-6 ring-1 ring-green-200"
+        >
+          <p className="text-xs font-bold uppercase tracking-widest text-green-800">
+            Payment confirmed
+          </p>
+          <h2 className="mt-1 font-display text-xl font-bold text-neutral-900">
+            Order {order.number} is confirmed!
+          </h2>
+          <dl className="mt-3 grid gap-2 text-sm sm:grid-cols-3">
+            <div>
+              <dt className="text-neutral-600">Order ID</dt>
+              <dd className="font-bold text-neutral-900">{order.number}</dd>
+            </div>
+            <div>
+              <dt className="text-neutral-600">Amount Paid</dt>
+              <dd className="font-bold text-neutral-900">{formatPaise(order.totalPaise)}</dd>
+            </div>
+            <div>
+              <dt className="text-neutral-600">Status</dt>
+              <dd className="font-bold capitalize text-green-800">{order.status} · Paid</dd>
+            </div>
+          </dl>
+        </section>
+      ) : null}
 
       <section aria-label="Items" className="mt-6 rounded-3xl bg-surface p-6 ring-1 ring-neutral-200">
         <h2 className="font-bold">Items</h2>
@@ -174,9 +241,9 @@ export default async function AccountOrderDetailPage({ params }) {
           className="rounded-3xl bg-surface p-6 text-sm ring-1 ring-neutral-200"
         >
           <h2 className="font-bold">Payment</h2>
-          <p className="mt-2">
+          <p className="mt-2 capitalize">
             {order.paymentMethod === "COD" ? "Cash on delivery" : order.paymentMethod} ·{" "}
-            {order.paymentStatus}
+            {order.paymentStatus === "pending" ? "waiting" : order.paymentStatus}
           </p>
         </section>
       </div>
@@ -231,22 +298,33 @@ export default async function AccountOrderDetailPage({ params }) {
         </section>
       ) : null}
 
-      {["pending", "confirmed"].includes(order.status) ? (
-        <form
-          action={async () => {
-            "use server";
-            await cancelOrder({ orderId: order.id });
-          }}
-          className="mt-6"
-        >
-          <button
-            type="submit"
-            className="rounded-2xl border-2 border-red-600 px-6 py-2.5 font-bold text-red-600 transition hover:bg-red-600 hover:text-white focus-visible:outline focus-visible:outline-4 focus-visible:outline-offset-2 focus-visible:outline-brand-red"
+      <div className="mt-6 flex flex-wrap items-center gap-3">
+        <ReorderButton
+          items={order.items
+            .filter((it) => it.product?.isActive && it.product?.slug)
+            .map((it) => ({
+              slug: it.product.slug,
+              qty: it.qty,
+              stockQty: it.product.stockQty,
+            }))}
+        />
+
+        {["pending", "confirmed"].includes(order.status) ? (
+          <form
+            action={async () => {
+              "use server";
+              await cancelOrder({ orderId: order.id });
+            }}
           >
-            Cancel order
-          </button>
-        </form>
-      ) : null}
+            <button
+              type="submit"
+              className="rounded-2xl border-2 border-red-600 px-6 py-2.5 font-bold text-red-600 transition hover:bg-red-600 hover:text-white focus-visible:outline focus-visible:outline-4 focus-visible:outline-offset-2 focus-visible:outline-brand-red"
+            >
+              Cancel order
+            </button>
+          </form>
+        ) : null}
+      </div>
     </div>
   );
 }

@@ -41,6 +41,13 @@ export const couponInputSchema = z
     usageLimit: z.number().int().positive().max(1000000).nullable().optional(),
     perUserLimit: z.number().int().positive().max(100).nullable().optional(),
     isActive: z.boolean().optional().default(true),
+    targetMode: z
+      .enum(["all", "orders_lt", "orders_gt", "gender", "users"])
+      .optional()
+      .default("all"),
+    targetOrderCount: z.number().int().min(0).max(10000).nullable().optional(),
+    targetGender: z.enum(["male", "female"]).nullable().optional(),
+    targetEmails: z.string().max(5000).optional().default(""),
   })
   .superRefine((val, ctx) => {
     if (val.type === "PERCENT" && (val.value < 1 || val.value > 100)) {
@@ -62,6 +69,23 @@ export const couponInputSchema = z
         code: z.ZodIssueCode.custom,
         path: ["value"],
         message: "Flat discount is above the sane cap.",
+      });
+    }
+    if (
+      (val.targetMode === "orders_lt" || val.targetMode === "orders_gt") &&
+      (val.targetOrderCount == null || !Number.isInteger(val.targetOrderCount))
+    ) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["targetOrderCount"],
+        message: "Enter a whole number of orders for this segment.",
+      });
+    }
+    if (val.targetMode === "gender" && !val.targetGender) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["targetGender"],
+        message: "Select Male or Female for gender targeting.",
       });
     }
   });

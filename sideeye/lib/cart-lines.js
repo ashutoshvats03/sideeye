@@ -19,6 +19,7 @@ const LINE_SELECT = {
   id: true,
   name: true,
   slug: true,
+  categoryId: true,
   pricePaise: true,
   mrpPaise: true,
   images: true,

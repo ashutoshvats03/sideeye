@@ -14,8 +14,14 @@ const valid = {
 };
 
 describe("product input schema", () => {
-  it("accepts a valid product", () => {
+  it("accepts a valid product with relative or https R2 images", () => {
     expect(productInputSchema.safeParse(valid).success).toBe(true);
+    expect(
+      productInputSchema.safeParse({
+        ...valid,
+        images: ["https://pub-7da2b46a971b4215a26bfa306fa51d1d.r2.dev/mvqt9nzd-ruby.jpg"],
+      }).success,
+    ).toBe(true);
   });
 
   it("rejects non-integer paise and negative stock", () => {

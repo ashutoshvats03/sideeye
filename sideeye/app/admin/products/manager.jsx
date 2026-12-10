@@ -11,7 +11,9 @@
 
 import { useState } from "react";
 import { PRODUCT_VIBES, toggleVibeValue } from "../../../lib/catalog.js";
-import { appendImage } from "../../../lib/images.js";
+import { appendImage, primaryImage, thumbImage } from "../../../lib/images.js";
+import BulkUploadPanel from "./bulk-upload.jsx";
+import AdminImageEditorModal from "../../../components/AdminImageEditorModal.jsx";
 import {
   createProduct,
   updateProduct,
@@ -80,6 +82,7 @@ export default function ProductManager({ initialProducts, categories }) {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState(null);
   const [uploading, setUploading] = useState(false);
+  const [editingImageIndex, setEditingImageIndex] = useState(null);
   // Becomes true on the first save attempt: required-field hints appear in
   // red below each empty field instead of failing silently server-side.
   const [tried, setTried] = useState(false);
@@ -424,22 +427,64 @@ export default function ProductManager({ initialProducts, categories }) {
             </p>
           )}
           {form.images.length > 0 && (
-            <ul className="mt-1 space-y-1">
-              {form.images.map((url) => (
-                <li key={url} className="flex items-center justify-between gap-2 text-xs">
-                  <code className="truncate rounded bg-neutral-100 px-2 py-1">{url}</code>
-                  <button
-                    type="button"
-                    className="font-bold text-red-700 underline"
-                    onClick={() =>
-                      set({ images: form.images.filter((x) => x !== url) })
-                    }
-                  >
-                    Remove
-                  </button>
+            <ul className="mt-2 grid grid-cols-2 gap-3 sm:grid-cols-4">
+              {form.images.map((url, idx) => (
+                <li
+                  key={`${url}-${idx}`}
+                  className="overflow-hidden rounded-xl border border-neutral-200 bg-white p-2 text-xs"
+                >
+                  <div className="relative aspect-square w-full overflow-hidden rounded-lg bg-neutral-100">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={thumbImage(url)}
+                      alt={`Angle ${idx + 1}`}
+                      loading="lazy"
+                      className="h-full w-full object-cover"
+                    />
+                    <span className="absolute left-1.5 top-1.5 rounded-full bg-black/70 px-2 py-0.5 text-[10px] font-bold text-white">
+                      Angle {idx + 1}
+                    </span>
+                  </div>
+                  <div className="mt-2 flex items-center justify-between gap-2">
+                    <button
+                      type="button"
+                      className="font-bold text-neutral-900 underline hover:text-brand"
+                      onClick={() => setEditingImageIndex(idx)}
+                    >
+                      Preview / Edit
+                    </button>
+                    <button
+                      type="button"
+                      className="font-bold text-red-700 underline"
+                      onClick={() =>
+                        set({ images: form.images.filter((_, i) => i !== idx) })
+                      }
+                    >
+                      Remove
+                    </button>
+                  </div>
                 </li>
               ))}
             </ul>
+          )}
+          {editingImageIndex != null && form.images[editingImageIndex] && (
+            <AdminImageEditorModal
+              imageUrl={form.images[editingImageIndex]}
+              angleIndex={editingImageIndex}
+              onClose={() => setEditingImageIndex(null)}
+              onSaveFile={async (editedFile) => {
+                const fd = new FormData();
+                fd.append("file", editedFile);
+                const res = await uploadProductImage(fd);
+                if (!res?.ok || !res.url) {
+                  throw new Error(res?.error || "Failed to upload edited image.");
+                }
+                setForm((f) => ({
+                  ...f,
+                  images: f.images.map((u, i) => (i === editingImageIndex ? res.url : u)),
+                }));
+              }}
+            />
           )}
           <label className="mt-2 block">
             <span className="sr-only">Upload an image</span>
@@ -483,21 +528,43 @@ export default function ProductManager({ initialProducts, categories }) {
         </div>
       </form>
 
+      <BulkUploadPanel
+        onImported={(items, opts) =>
+          setProducts((prev) => {
+            if (opts?.replace) return items;
+            const byId = new Map(items.map((p) => [p.id, p]));
+            return [...items, ...prev.filter((p) => !byId.has(p.id))];
+          })
+        }
+      />
+
       <ul className="mt-6 divide-y divide-neutral-100 rounded-2xl border border-neutral-200">
         {products.map((p) => (
-          <li key={p.id} className="flex items-center justify-between gap-2 px-4 py-3 text-sm">
-            <div className="min-w-0">
-              <p className="truncate font-bold">
-                {p.name}{" "}
-                {!p.isActive && (
-                  <span className="ml-1 rounded-full bg-neutral-100 px-2 py-0.5 text-xs font-normal text-neutral-500">
-                    hidden
-                  </span>
-                )}
-              </p>
-              <p className="truncate text-xs text-neutral-500">
-                {p.category?.name} · {p.stockQty} in stock
-              </p>
+          <li key={p.id} className="flex items-center justify-between gap-3 px-4 py-3 text-sm">
+            <div className="flex min-w-0 items-center gap-3">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={thumbImage(primaryImage(p.images))}
+                alt=""
+                width={48}
+                height={48}
+                loading="lazy"
+                decoding="async"
+                className="h-12 w-12 shrink-0 rounded-xl bg-neutral-100 object-cover"
+              />
+              <div className="min-w-0">
+                <p className="truncate font-bold">
+                  {p.name}{" "}
+                  {!p.isActive && (
+                    <span className="ml-1 rounded-full bg-neutral-100 px-2 py-0.5 text-xs font-normal text-neutral-500">
+                      hidden
+                    </span>
+                  )}
+                </p>
+                <p className="truncate text-xs text-neutral-500">
+                  {p.category?.name} · {p.stockQty} in stock
+                </p>
+              </div>
             </div>
             <div className="flex shrink-0 gap-2 text-xs font-bold">
               <button

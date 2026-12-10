@@ -7,7 +7,7 @@ import { formatPaise } from "../lib/money.js";
 import { FREE_SHIPPING_ABOVE_PAISE } from "../lib/pricing.js";
 import { MAX_QTY_PER_LINE } from "../lib/cart.js";
 import { readCart, updateItem, removeItem, clearCart } from "../lib/cart-storage.js";
-import { primaryImage } from "../lib/images.js";
+import { primaryImage, brandAssetUrl } from "../lib/images.js";
 
 /**
  * The cart page body.
@@ -112,7 +112,7 @@ export default function CartClient() {
       <div className="mx-auto max-w-md py-16 text-center">
         <div className="mx-auto mb-6 h-24 w-24 overflow-hidden rounded-2xl shadow-md ring-1 ring-neutral-200">
           <Image
-            src="https://pub-7da2b46a971b4215a26bfa306fa51d1d.r2.dev/mvqtbhtz-b512b7396307-mascot-queen.png"
+            src={brandAssetUrl("assets/mascott.PNG")}
             alt=""
             width={192}
             height={192}
@@ -154,80 +154,80 @@ export default function CartClient() {
           </button>
         </div>
         <ul className="space-y-4" aria-label="Items in your bag">
-        {lines.map(({ product, qty }) => (
-          <li
-            key={product.slug}
-            className="flex gap-4 rounded-3xl bg-white p-4 ring-1 ring-neutral-200"
-          >
-            <Link
-              href={`/product/${product.slug}`}
-              className="h-24 w-24 shrink-0 overflow-hidden rounded-2xl bg-surface"
+          {lines.map(({ product, qty }) => (
+            <li
+              key={product.slug}
+              className="flex gap-4 rounded-3xl bg-white p-4 ring-1 ring-neutral-200"
             >
-              <Image
-                src={primaryImage(product.images)}
-                alt={product.name}
-                width={192}
-                height={192}
-                className="h-full w-full object-cover"
-              />
-            </Link>
+              <Link
+                href={`/product/${product.slug}`}
+                className="h-24 w-24 shrink-0 overflow-hidden rounded-2xl bg-surface"
+              >
+                <Image
+                  src={primaryImage(product.images)}
+                  alt={product.name}
+                  width={192}
+                  height={192}
+                  className="h-full w-full object-cover"
+                />
+              </Link>
 
-            <div className="flex flex-1 flex-col">
-              <div>
-                <Link
-                  href={`/product/${product.slug}`}
-                  className="font-bold hover:text-brand"
-                >
-                  {product.name}
-                </Link>
-                <p className="text-sm text-neutral-600">
-                  {formatPaise(product.pricePaise)}
-                </p>
-              </div>
-
-              <div className="mt-auto flex items-center gap-3 pt-3">
-                <div className="flex items-center rounded-xl border-2 border-neutral-900">
-                  <button
-                    type="button"
-                    onClick={() => changeQty(product.slug, qty - 1)}
-                    disabled={qty <= 1}
-                    aria-label={`Decrease quantity of ${product.name}`}
-                    className="px-3 py-1.5 text-lg font-bold transition hover:bg-neutral-900 hover:text-white disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-inherit focus-visible:outline focus-visible:outline-4 focus-visible:outline-offset-2 focus-visible:outline-brand-red"
+              <div className="flex flex-1 flex-col">
+                <div>
+                  <Link
+                    href={`/product/${product.slug}`}
+                    className="font-bold hover:text-brand"
                   >
-                    &minus;
-                  </button>
-                  <span
-                    className="min-w-8 text-center font-bold"
-                    aria-live="polite"
-                    aria-label={`Quantity ${qty}`}
-                  >
-                    {qty}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => changeQty(product.slug, qty + 1)}
-                    disabled={qty >= Math.min(MAX_QTY_PER_LINE, product.stockQty)}
-                    aria-label={`Increase quantity of ${product.name}`}
-                    className="px-3 py-1.5 text-lg font-bold transition hover:bg-neutral-900 hover:text-white disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-inherit focus-visible:outline focus-visible:outline-4 focus-visible:outline-offset-2 focus-visible:outline-brand-red"
-                  >
-                    +
-                  </button>
+                    {product.name}
+                  </Link>
+                  <p className="text-sm text-neutral-600">
+                    {formatPaise(product.pricePaise)}
+                  </p>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => dropLine(product.slug)}
-                  aria-label={`Remove ${product.name} from bag`}
-                  className="rounded-xl border-2 border-neutral-300 px-3 py-1.5 text-sm font-bold text-neutral-600 transition hover:border-brand hover:text-brand focus-visible:outline focus-visible:outline-4 focus-visible:outline-offset-2 focus-visible:outline-brand-red"
-                >
-                  Remove
-                </button>
-                <span className="ml-auto font-bold">
-                  {formatPaise(product.pricePaise * qty)}
-                </span>
+
+                <div className="mt-auto flex items-center gap-3 pt-3">
+                  <div className="flex items-center rounded-xl border-2 border-neutral-900">
+                    <button
+                      type="button"
+                      onClick={() => changeQty(product.slug, qty - 1)}
+                      disabled={qty <= 1}
+                      aria-label={`Decrease quantity of ${product.name}`}
+                      className="px-3 py-1.5 text-lg font-bold transition hover:bg-neutral-900 hover:text-white disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-inherit focus-visible:outline focus-visible:outline-4 focus-visible:outline-offset-2 focus-visible:outline-brand-red"
+                    >
+                      &minus;
+                    </button>
+                    <span
+                      className="min-w-8 text-center font-bold"
+                      aria-live="polite"
+                      aria-label={`Quantity ${qty}`}
+                    >
+                      {qty}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => changeQty(product.slug, qty + 1)}
+                      disabled={qty >= Math.min(MAX_QTY_PER_LINE, product.stockQty)}
+                      aria-label={`Increase quantity of ${product.name}`}
+                      className="px-3 py-1.5 text-lg font-bold transition hover:bg-neutral-900 hover:text-white disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-inherit focus-visible:outline focus-visible:outline-4 focus-visible:outline-offset-2 focus-visible:outline-brand-red"
+                    >
+                      +
+                    </button>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => dropLine(product.slug)}
+                    aria-label={`Remove ${product.name} from bag`}
+                    className="rounded-xl border-2 border-neutral-300 px-3 py-1.5 text-sm font-bold text-neutral-600 transition hover:border-brand hover:text-brand focus-visible:outline focus-visible:outline-4 focus-visible:outline-offset-2 focus-visible:outline-brand-red"
+                  >
+                    Remove
+                  </button>
+                  <span className="ml-auto font-bold">
+                    {formatPaise(product.pricePaise * qty)}
+                  </span>
+                </div>
               </div>
-            </div>
-          </li>
-        ))}
+            </li>
+          ))}
         </ul>
       </div>
 

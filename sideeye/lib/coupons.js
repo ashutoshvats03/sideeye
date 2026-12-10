@@ -48,6 +48,8 @@ export function validateCoupon({
   subtotalPaise,
   coupon,
   userCoupon = null,
+  userOrderCount = 0,
+  userGender = null,
   now = new Date(),
 }) {
   if (!coupon) {
@@ -74,16 +76,51 @@ export function validateCoupon({
     );
   }
 
-  const isPerUser = coupon.perUserLimit != null;
-
-  if (isPerUser) {
+  const targetMode = coupon.targetMode || "all";
+  if (targetMode === "orders_lt" && coupon.targetOrderCount != null) {
+    if (!userId || userOrderCount >= coupon.targetOrderCount) {
+      throw new CouponError(
+        "NOT_ASSIGNED",
+        `That coupon is only for shoppers with fewer than ${coupon.targetOrderCount} order(s).`,
+      );
+    }
+  } else if (targetMode === "orders_gt" && coupon.targetOrderCount != null) {
+    if (!userId || userOrderCount <= coupon.targetOrderCount) {
+      throw new CouponError(
+        "NOT_ASSIGNED",
+        `That coupon is only for shoppers with more than ${coupon.targetOrderCount} order(s).`,
+      );
+    }
+  } else if (targetMode === "gender" && coupon.targetGender) {
+    if (
+      !userId ||
+      !userGender ||
+      String(userGender).toLowerCase() !== String(coupon.targetGender).toLowerCase()
+    ) {
+      throw new CouponError(
+        "NOT_ASSIGNED",
+        "That coupon is not available for your account segment.",
+      );
+    }
+  } else if (targetMode === "users") {
     if (!userCoupon || userCoupon.userId !== userId) {
       throw new CouponError(
         "NOT_ASSIGNED",
         "That coupon is not available for your account.",
       );
     }
-    if (userCoupon.useCount >= coupon.perUserLimit) {
+  }
+
+  const isPerUser = coupon.perUserLimit != null;
+
+  if (isPerUser) {
+    if (targetMode === "all" && (!userCoupon || userCoupon.userId !== userId)) {
+      throw new CouponError(
+        "NOT_ASSIGNED",
+        "That coupon is not available for your account.",
+      );
+    }
+    if (userCoupon && userCoupon.useCount >= coupon.perUserLimit) {
       throw new CouponError(
         "LIMIT_REACHED",
         "You have already used that coupon.",

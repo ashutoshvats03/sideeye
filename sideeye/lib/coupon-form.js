@@ -33,6 +33,10 @@ export function emptyCouponForm() {
     usageLimit: "",
     perUserLimit: "1",
     isActive: true,
+    targetMode: "all",
+    targetOrderCount: "1",
+    targetGender: "female",
+    targetEmails: "",
   };
 }
 
@@ -68,6 +72,20 @@ export function couponFormToPayload(form) {
     String(form.usageLimit ?? "").trim() === "" ? null : Number(form.usageLimit);
   const perUserLimit =
     String(form.perUserLimit ?? "").trim() === "" ? null : Number(form.perUserLimit);
+  const targetMode = form.targetMode || "all";
+  const targetOrderCount =
+    targetMode === "orders_lt" || targetMode === "orders_gt"
+      ? Number(form.targetOrderCount)
+      : null;
+  if (
+    (targetMode === "orders_lt" || targetMode === "orders_gt") &&
+    (!Number.isInteger(targetOrderCount) || targetOrderCount < 0)
+  ) {
+    return { error: "Order count threshold must be a whole number (0 or more)." };
+  }
+  const targetGender = targetMode === "gender" ? form.targetGender || null : null;
+  const targetEmails = targetMode === "users" ? String(form.targetEmails ?? "").trim() : "";
+
   return {
     data: {
       type: form.type,
@@ -77,6 +95,10 @@ export function couponFormToPayload(form) {
       usageLimit,
       perUserLimit,
       isActive: form.isActive,
+      targetMode,
+      targetOrderCount,
+      targetGender,
+      targetEmails,
     },
   };
 }
@@ -101,5 +123,10 @@ export function couponToForm(coupon) {
     usageLimit: coupon.usageLimit == null ? "" : String(coupon.usageLimit),
     perUserLimit: coupon.perUserLimit == null ? "" : String(coupon.perUserLimit),
     isActive: coupon.isActive,
+    targetMode: coupon.targetMode || "all",
+    targetOrderCount:
+      coupon.targetOrderCount == null ? "1" : String(coupon.targetOrderCount),
+    targetGender: coupon.targetGender || "female",
+    targetEmails: "",
   };
 }

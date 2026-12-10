@@ -31,22 +31,36 @@ export default function OrderManager({ initialOrders }) {
           ? {
               ...o,
               status: to,
+              paymentStatus:
+                to === "confirmed" ? "paid" : to === "refunded" ? "refunded" : o.paymentStatus,
               timeline: [
                 ...(Array.isArray(o.timeline) ? o.timeline : []),
-                { status: to, at: new Date().toISOString(), note: "Marked by admin" },
+                {
+                  status: to,
+                  at: new Date().toISOString(),
+                  note: to === "confirmed" ? "Payment confirmed by admin" : "Marked by admin",
+                },
               ],
             }
           : o,
       ),
     );
+    if (to === "confirmed") {
+      setMessage({
+        ok: true,
+        text: `Payment confirmed for ${order.number} — stock deducted${result.emailSent ? " and confirmation email sent." : "."}`,
+      });
+    }
   }
 
   return (
     <div className="mt-6">
       {message && (
         <p
-          role="alert"
-          className="rounded-2xl bg-red-50 p-3 text-sm font-bold text-red-800"
+          role={message.ok ? "status" : "alert"}
+          className={`rounded-2xl p-3 text-sm font-bold ${
+            message.ok ? "bg-green-50 text-green-800" : "bg-red-50 text-red-800"
+          }`}
         >
           {message.text}
         </p>
@@ -103,9 +117,17 @@ export default function OrderManager({ initialOrders }) {
                       type="button"
                       disabled={busyId === o.id}
                       onClick={() => move(o, to)}
-                      className="rounded-full border border-neutral-300 px-3 py-1 text-xs font-bold capitalize hover:border-neutral-900 disabled:opacity-50"
+                      className={`rounded-full border px-3 py-1 text-xs font-bold capitalize disabled:opacity-50 ${
+                        to === "confirmed"
+                          ? "border-green-600 bg-green-600 text-white hover:bg-green-700"
+                          : "border-neutral-300 hover:border-neutral-900"
+                      }`}
                     >
-                      {busyId === o.id ? "…" : `Mark ${to}`}
+                      {busyId === o.id
+                        ? "…"
+                        : to === "confirmed"
+                          ? "Confirm Payment"
+                          : `Mark ${to}`}
                     </button>
                   ))}
                 </div>

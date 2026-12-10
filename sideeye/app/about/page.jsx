@@ -1,4 +1,5 @@
 import Image from "next/image";
+import { brandAssetUrl } from "../../lib/images.js";
 
 export const metadata = {
   title: "About — SideEye",
@@ -15,7 +16,7 @@ export default function AboutPage() {
         Jewellery that gets you a second look.
       </h1>
       <Image
-        src="https://pub-7da2b46a971b4215a26bfa306fa51d1d.r2.dev/mvqtbiu0-9eca55d61dbf-about-mascot.jpg"
+        src={brandAssetUrl("mascott_with_brand_story.jpg")}
         alt="SideEye mascot showing off anti-tarnish jewellery"
         width={1024}
         height={1024}

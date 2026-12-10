@@ -66,7 +66,7 @@ export default async function AccountPage() {
           </div>
         </div>
 
-        <dl className="mt-6 grid gap-4 sm:grid-cols-2">
+        <dl className="mt-6 grid gap-4 sm:grid-cols-3">
           <div className="rounded-2xl border border-neutral-200 p-4">
             <dt className="text-sm font-semibold uppercase tracking-wide text-neutral-500">
               Birthday
@@ -79,6 +79,12 @@ export default async function AccountPage() {
             </dt>
             <dd className="mt-1 font-semibold">{user.phone || "Not set"}</dd>
           </div>
+          <div className="rounded-2xl border border-neutral-200 p-4">
+            <dt className="text-sm font-semibold uppercase tracking-wide text-neutral-500">
+              Gender
+            </dt>
+            <dd className="mt-1 font-semibold capitalize">{user.gender || "Not set"}</dd>
+          </div>
         </dl>
         <p className="mt-4 text-sm text-neutral-600">
           Signed in with Google — your email stays as-is.
@@ -88,6 +94,7 @@ export default async function AccountPage() {
           initialName={user.name || ""}
           initialDob={user.dateOfBirth ? new Date(user.dateOfBirth).toISOString().slice(0, 10) : ""}
           initialPhone={user.phone || ""}
+          initialGender={user.gender || ""}
         />
       </section>
 
