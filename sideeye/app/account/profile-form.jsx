@@ -8,12 +8,13 @@ import { updateProfile } from "../../actions/profile.js";
  * Edit-in-place profile form. Hidden behind an Edit toggle; email is never
  * shown as an input because it is the read-only Google identity.
  */
-export default function ProfileForm({ initialName, initialDob, initialPhone }) {
+export default function ProfileForm({ initialName, initialDob, initialPhone, initialGender = "" }) {
   const router = useRouter();
   const [editing, setEditing] = useState(false);
   const [name, setName] = useState(initialName);
   const [dob, setDob] = useState(initialDob);
   const [phone, setPhone] = useState(initialPhone);
+  const [gender, setGender] = useState(initialGender);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
 
@@ -21,7 +22,7 @@ export default function ProfileForm({ initialName, initialDob, initialPhone }) {
     e.preventDefault();
     setError("");
     setSaving(true);
-    const res = await updateProfile({ name, dob, phone });
+    const res = await updateProfile({ name, dob, phone, gender });
     setSaving(false);
     if (!res.ok) {
       setError(res.error || "Could not save. Try again.");
@@ -86,6 +87,22 @@ export default function ProfileForm({ initialName, initialDob, initialPhone }) {
             placeholder="10-digit mobile"
             className="mt-1 w-full rounded-xl border border-neutral-300 px-3 py-2"
           />
+        </div>
+        <div>
+          <label htmlFor="profile-gender" className="text-sm font-bold">
+            Gender <span className="font-normal text-neutral-500">(optional)</span>
+          </label>
+          <select
+            id="profile-gender"
+            value={gender}
+            onChange={(e) => setGender(e.target.value)}
+            className="mt-1 w-full rounded-xl border border-neutral-300 bg-white px-3 py-2"
+          >
+            <option value="">Prefer not to say</option>
+            <option value="female">Female</option>
+            <option value="male">Male</option>
+            <option value="other">Other</option>
+          </select>
         </div>
       </div>
 

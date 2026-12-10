@@ -1,5 +1,6 @@
 import Link from "next/link";
 import Image from "next/image";
+import { brandAssetUrl } from "../lib/images.js";
 
 export const metadata = {
   title: "Lost? — SideEye",
@@ -15,7 +16,7 @@ export default function NotFound() {
   return (
     <div className="mx-auto max-w-2xl px-4 py-16 text-center sm:px-6">
       <Image
-        src="https://pub-7da2b46a971b4215a26bfa306fa51d1d.r2.dev/mvqtbhtz-b512b7396307-mascot-queen.png"
+        src={brandAssetUrl("assets/mascott.PNG")}
         alt="SideEye mascot looking sideways"
         width={320}
         height={320}

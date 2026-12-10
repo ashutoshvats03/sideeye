@@ -23,6 +23,7 @@ import {
 import { restorableItems } from "../lib/order-restore.js";
 import { validateCouponInput } from "../lib/coupon-input.js";
 import { defaultCouponExpiry } from "../lib/coupons.js";
+import { sendPaymentConfirmedEmail, sendOrderCancelledEmail } from "../lib/mail.js";
 
 async function requireAdminAction() {
   const user = await getCurrentUser();
@@ -64,7 +65,10 @@ export async function setOrderStatus(input) {
 
   const order = await prisma.order.findUnique({
     where: { id: orderId },
-    include: { items: true },
+    include: {
+      items: true,
+      user: { select: { email: true, name: true } },
+    },
   });
   if (!order) return { ok: false, error: "Order not found." };
 
@@ -77,16 +81,21 @@ export async function setOrderStatus(input) {
     };
   }
 
+  const confirmsPayment = to === "confirmed" && order.paymentStatus !== "paid";
   const restoresStock = to === "cancelled" || to === "refunded";
+  const shouldRestoreProductStock =
+    restoresStock && (order.paymentStatus === "paid" || order.status !== "pending");
 
   // Claim the transition atomically FIRST inside the transaction: the
   // status write only matches when the row still sits in a legal source
   // status. A concurrent second attempt matches zero rows and aborts
-  // before any stock or coupon write, so double restores are impossible.
+  // before any stock or coupon write, so double restores/decrements are impossible.
   const timelineEntry = {
     status: to,
     at: new Date().toISOString(),
-    note: note || `Marked ${to} by admin`,
+    note:
+      note ||
+      (to === "confirmed" ? "Payment confirmed by admin" : `Marked ${to} by admin`),
   };
 
   try {
@@ -95,6 +104,7 @@ export async function setOrderStatus(input) {
         where: { id: order.id, status: { in: legalSources(to) } },
         data: {
           status: to,
+          ...(to === "confirmed" ? { paymentStatus: "paid" } : {}),
           ...(to === "refunded" ? { paymentStatus: "refunded" } : {}),
           timeline: timelineAppend(order.timeline, to, timelineEntry.note),
         },
@@ -103,7 +113,20 @@ export async function setOrderStatus(input) {
         throw new Error("ORDER_ALREADY_MOVED");
       }
 
-      if (restoresStock) {
+      if (confirmsPayment) {
+        // Deduct stock only when admin confirms payment.
+        for (const item of restorableItems(order.items)) {
+          const dec = await tx.product.updateMany({
+            where: { id: item.productId, stockQty: { gte: item.qty } },
+            data: { stockQty: { decrement: item.qty } },
+          });
+          if (dec.count === 0) {
+            throw new Error(`OUT_OF_STOCK:${item.nameSnapshot}`);
+          }
+        }
+      }
+
+      if (shouldRestoreProductStock) {
         // Skip lines whose product was deleted (productId NULL via
         // SetNull) — no row left to restore into.
         for (const item of restorableItems(order.items)) {
@@ -112,26 +135,74 @@ export async function setOrderStatus(input) {
             data: { stockQty: { increment: item.qty } },
           });
         }
-        if (order.couponId) {
-          // Guarded so a double-restore can never drive usedCount negative.
-          await tx.coupon.updateMany({
-            where: { id: order.couponId, usedCount: { gt: 0 } },
-            data: { usedCount: { decrement: 1 } },
-          });
-        }
+      }
+
+      if (restoresStock && order.couponId) {
+        // Guarded so a double-restore can never drive usedCount/useCount negative.
+        await tx.coupon.updateMany({
+          where: { id: order.couponId, usedCount: { gt: 0 } },
+          data: { usedCount: { decrement: 1 } },
+        });
+        await tx.userCoupon.updateMany({
+          where: { userId: order.userId, couponId: order.couponId, useCount: { gt: 0 } },
+          data: { useCount: { decrement: 1 } },
+        });
       }
     });
   } catch (err) {
     if (err?.message === "ORDER_ALREADY_MOVED") {
       return { ok: false, error: "This order was already updated. Please reload the page." };
     }
+    if (err?.message?.startsWith("OUT_OF_STOCK:")) {
+      const itemName = err.message.slice("OUT_OF_STOCK:".length);
+      return {
+        ok: false,
+        error: `Cannot confirm payment: insufficient stock for "${itemName}".`,
+      };
+    }
     console.error("setOrderStatus failed", { code: err?.code, message: err?.message });
     return { ok: false, error: "Something went wrong. Please try again." };
   }
 
+  let emailSent = false;
+  if (to === "confirmed") {
+    try {
+      const mailRes = await sendPaymentConfirmedEmail({
+        to: order.user?.email,
+        customerName: order.user?.name,
+        order,
+      });
+      emailSent = Boolean(mailRes?.sent);
+    } catch (err) {
+      console.error("[mail] Failed sending confirmation email", {
+        orderNumber: order.number,
+        message: err?.message,
+      });
+    }
+  } else if (to === "cancelled") {
+    try {
+      const mailRes = await sendOrderCancelledEmail({
+        to: order.user?.email,
+        customerName: order.user?.name,
+        order,
+        cancelledBy: "admin",
+      });
+      emailSent = Boolean(mailRes?.sent);
+    } catch (err) {
+      console.error("[mail] Failed sending admin cancellation email", {
+        orderNumber: order.number,
+        message: err?.message,
+      });
+    }
+  }
+
   revalidatePath("/admin/orders");
   revalidatePath("/admin");
-  return { ok: true };
+  revalidatePath("/account/orders");
+  revalidatePath(`/account/orders/${order.number}`);
+  revalidatePath("/shop");
+  revalidatePath("/");
+  return { ok: true, emailSent };
 }
 
 // ---------------------------------------------------------------------------
@@ -149,16 +220,39 @@ export async function createCoupon(input) {
   const checked = validateCouponInput(input);
   if (!checked.ok) return { ok: false, error: checked.error };
 
-  const clash = await prisma.coupon.findUnique({ where: { code: checked.data.code } });
+  const { targetEmails, ...couponData } = checked.data;
+  const clash = await prisma.coupon.findUnique({ where: { code: couponData.code } });
   if (clash) return { ok: false, error: "That code is already in use." };
 
-  const created = await prisma.coupon.create({
-    data: {
-      ...checked.data,
-      startsAt: new Date(),
-      expiresAt: defaultCouponExpiry(),
-    },
+  const emails = String(targetEmails ?? "")
+    .split(/[\s,;]+/)
+    .map((e) => e.trim().toLowerCase())
+    .filter(Boolean);
+
+  const created = await prisma.$transaction(async (tx) => {
+    const coupon = await tx.coupon.create({
+      data: {
+        ...couponData,
+        startsAt: new Date(),
+        expiresAt: defaultCouponExpiry(),
+      },
+    });
+
+    if (couponData.targetMode === "users" && emails.length > 0) {
+      const targetUsers = await tx.user.findMany({
+        where: { email: { in: emails } },
+        select: { id: true },
+      });
+      if (targetUsers.length > 0) {
+        await tx.userCoupon.createMany({
+          data: targetUsers.map((u) => ({ userId: u.id, couponId: coupon.id })),
+          skipDuplicates: true,
+        });
+      }
+    }
+    return coupon;
   });
+
   revalidatePath("/admin/coupons");
   return { ok: true, id: created.id };
 }
@@ -179,9 +273,29 @@ export async function updateCoupon(input) {
 
   const checked = validateCouponInput({ ...rest, code: existing.code });
   if (!checked.ok) return { ok: false, error: checked.error };
-  const { code: _code, ...data } = checked.data;
+  const { code: _code, targetEmails, ...data } = checked.data;
 
-  await prisma.coupon.update({ where: { id }, data });
+  const emails = String(targetEmails ?? "")
+    .split(/[\s,;]+/)
+    .map((e) => e.trim().toLowerCase())
+    .filter(Boolean);
+
+  await prisma.$transaction(async (tx) => {
+    await tx.coupon.update({ where: { id }, data });
+    if (data.targetMode === "users" && emails.length > 0) {
+      const targetUsers = await tx.user.findMany({
+        where: { email: { in: emails } },
+        select: { id: true },
+      });
+      if (targetUsers.length > 0) {
+        await tx.userCoupon.createMany({
+          data: targetUsers.map((u) => ({ userId: u.id, couponId: id })),
+          skipDuplicates: true,
+        });
+      }
+    }
+  });
+
   revalidatePath("/admin/coupons");
   return { ok: true };
 }

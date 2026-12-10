@@ -4,8 +4,6 @@ import { requireUser } from "../../lib/guards.js";
 import { parseCartCookie, CART_COOKIE_KEY } from "../../lib/cart.js";
 import { buildCartLines } from "../../lib/cart-lines.js";
 import { computeTotals } from "../../lib/pricing.js";
-import { formatPaise } from "../../lib/money.js";
-import { getActiveProductBySlug } from "../../lib/products.js";
 import { prisma } from "../../lib/prisma.js";
 import { placeOrder } from "../../actions/checkout.js";
 import CheckoutForm from "./CheckoutForm.jsx";
@@ -36,10 +34,12 @@ export default async function CheckoutPage() {
     null,
   );
 
-  // Saved addresses for the picker: default first, then newest. Serialized to
-  // plain JSON (Dates don't cross the server/client boundary).
-  const savedAddresses = (
-    await prisma.address.findMany({
+  const seenSlugs = [...new Set(cart.map((c) => c.slug))];
+  const categoryIds = [...new Set(lines.map((l) => l.categoryId).filter(Boolean))];
+
+  // Fetch saved addresses and "Complete the look" suggestions in parallel (1 query each).
+  const [savedAddressRows, suggestions] = await Promise.all([
+    prisma.address.findMany({
       where: { userId: user.id },
       orderBy: [{ isDefault: "desc" }, { createdAt: "desc" }],
       select: {
@@ -54,42 +54,33 @@ export default async function CheckoutPage() {
         pincode: true,
         isDefault: true,
       },
-    })
-  ).map((a) => ({ ...a }));
+    }),
+    categoryIds.length > 0
+      ? prisma.product.findMany({
+          where: {
+            categoryId: { in: categoryIds },
+            isActive: true,
+            stockQty: { gt: 0 },
+            slug: { notIn: seenSlugs },
+          },
+          select: { slug: true, name: true, pricePaise: true, images: true },
+          take: 4,
+        })
+      : Promise.resolve([]),
+  ]);
+  const savedAddresses = savedAddressRows.map((a) => ({ ...a }));
 
-  // "Complete the look" rail: same-category in-stock products not already in the cart.
-  // The loop runs once per cart line, so two lines sharing a category fetch the
-  // same related set — dedupe by slug or React sees duplicate keys.
-  const seenSlugs = new Set(cart.map((c) => c.slug));
-  const suggestions = [];
-  for (const line of lines) {
-    if (suggestions.length >= 4) break;
-    const product = await getActiveProductBySlug(line.slug);
-    if (product?.categoryId) {
-      const related = await prisma.product.findMany({
-        where: {
-          categoryId: product.categoryId,
-          isActive: true,
-          stockQty: { gt: 0 },
-          slug: { notIn: [...seenSlugs] },
-        },
-        select: { slug: true, name: true, pricePaise: true, images: true },
-        take: 4 - suggestions.length,
-      });
-      for (const r of related) {
-        if (!seenSlugs.has(r.slug)) {
-          seenSlugs.add(r.slug);
-          suggestions.push(r);
-        }
-      }
-    }
-  }
+  const whatsappNumber = (
+    process.env.NEXT_PUBLIC_WHATSAPP_NUMBER ||
+    process.env.WHATSAPP_NUMBER ||
+    ""
+  ).replace(/\D/g, "");
 
   return (
     <div className="mx-auto max-w-6xl px-4 py-8">
       <h1 className="font-display text-3xl font-bold">Checkout</h1>
       <p className="mt-2 text-neutral-600">
-        Cash on delivery. No prepaid in v1.
+        Place your order and complete payment directly with us on WhatsApp.
       </p>
 
       <CheckoutForm
@@ -99,6 +90,7 @@ export default async function CheckoutPage() {
         user={user}
         placeOrder={placeOrder}
         savedAddresses={savedAddresses}
+        whatsappNumber={whatsappNumber}
       />
     </div>
   );

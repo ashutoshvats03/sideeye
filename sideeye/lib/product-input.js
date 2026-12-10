@@ -21,10 +21,22 @@ const imagePathSchema = z
   .string()
   .trim()
   .min(1)
-  .max(300)
-  .refine((s) => s.startsWith("/") && !s.includes(".."), {
-    message: "Image must be a site-relative path.",
-  });
+  .max(500)
+  .refine(
+    (s) => {
+      if (s.includes("..")) return false;
+      if (s.startsWith("/")) return true;
+      try {
+        const u = new URL(s);
+        return u.protocol === "https:";
+      } catch {
+        return false;
+      }
+    },
+    {
+      message: "Image must be a site-relative path or an https:// URL.",
+    },
+  );
 
 export const productInputSchema = z
   .object({
@@ -41,7 +53,7 @@ export const productInputSchema = z
     pricePaise: z
       .number()
       .int("Price must be integer paise.")
-      .min(1, "Price must be at least ₹0.01.")
+      .min(0, "Price cannot be negative.")
       .max(MAX_PRICE_PAISE),
     mrpPaise: z
       .number()
@@ -69,6 +81,13 @@ export const productInputSchema = z
     isActive: z.boolean().optional().default(true),
   })
   .superRefine((val, ctx) => {
+    if (val.isActive && val.pricePaise < 1) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["pricePaise"],
+        message: "Active products must have a price of at least ₹0.01.",
+      });
+    }
     if (val.mrpPaise != null && val.mrpPaise < val.pricePaise) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,

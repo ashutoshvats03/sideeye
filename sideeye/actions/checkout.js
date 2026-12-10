@@ -11,6 +11,7 @@ import { canTransition, legalSources } from "../lib/order-status.js";
 import { restorableItems } from "../lib/order-restore.js";
 import { maybeSaveAddressForUser } from "../lib/addresses.js";
 import { checkRateLimit } from "../lib/rate-limit.js";
+import { sendOrderCancelledEmail } from "../lib/mail.js";
 
 /**
  * Checkout server actions.
@@ -175,11 +176,15 @@ export async function placeOrder(input) {
     if (!coupon) {
       return { ok: false, error: "Coupon not found." };
     }
-    if (coupon.perUserLimit != null) {
-      userCoupon = await prisma.userCoupon.findUnique({
+    const [uc, userOrderCount] = await Promise.all([
+      prisma.userCoupon.findUnique({
         where: { userId_couponId: { userId: user.id, couponId: coupon.id } },
-      });
-    }
+      }),
+      prisma.order.count({
+        where: { userId: user.id, status: { notIn: ["cancelled", "refunded"] } },
+      }),
+    ]);
+    userCoupon = uc;
     try {
       validateCoupon({
         code: couponCode,
@@ -187,6 +192,8 @@ export async function placeOrder(input) {
         subtotalPaise,
         coupon,
         userCoupon,
+        userOrderCount,
+        userGender: user.gender ?? null,
       });
     } catch (err) {
       if (err instanceof CouponError) {
@@ -213,17 +220,50 @@ export async function placeOrder(input) {
   // Generate order number.
   const orderNumber = buildOrderNumber();
 
-  // Execute in a single transaction: atomic stock decrement + order creation.
+  // Execute in a single ACID transaction: verify stock, create order, and
+  // atomically claim coupon usage limits so concurrent requests cannot race.
   try {
     await prisma.$transaction(async (tx) => {
-      // Atomic decrement: stockQty >= qty is checked by the DB.
       for (const line of lines) {
-        const result = await tx.product.updateMany({
-          where: { id: line.productId, stockQty: { gte: line.qty } },
-          data: { stockQty: { decrement: line.qty } },
+        const available = await tx.product.findFirst({
+          where: { id: line.productId, isActive: true, stockQty: { gte: line.qty } },
+          select: { id: true },
         });
-        if (result.count === 0) {
+        if (!available) {
           throw new Error(`OUT_OF_STOCK:${line.productId}`);
+        }
+      }
+
+      // Bump coupon usage atomically BEFORE/WITH order creation.
+      if (coupon) {
+        const bumped = await tx.coupon.updateMany({
+          where: {
+            id: coupon.id,
+            isActive: true,
+            ...(coupon.usageLimit != null ? { usedCount: { lt: coupon.usageLimit } } : {}),
+          },
+          data: { usedCount: { increment: 1 } },
+        });
+        if (bumped.count === 0) {
+          throw new Error("COUPON_EXHAUSTED");
+        }
+        if (userCoupon) {
+          const userBumped = await tx.userCoupon.updateMany({
+            where: {
+              id: userCoupon.id,
+              ...(coupon.perUserLimit != null ? { useCount: { lt: coupon.perUserLimit } } : {}),
+            },
+            data: { useCount: { increment: 1 } },
+          });
+          if (userBumped.count === 0) {
+            throw new Error("COUPON_USER_EXHAUSTED");
+          }
+        } else if (coupon.perUserLimit != null && (coupon.targetMode || "all") !== "all") {
+          await tx.userCoupon.upsert({
+            where: { userId_couponId: { userId: user.id, couponId: coupon.id } },
+            create: { userId: user.id, couponId: coupon.id, useCount: 1 },
+            update: { useCount: { increment: 1 } },
+          });
         }
       }
 
@@ -234,7 +274,7 @@ export async function placeOrder(input) {
           userId: user.id,
           status: "pending",
           paymentMethod: "COD",
-          paymentStatus: "pending",
+          paymentStatus: "waiting",
           subtotalPaise: totals.subtotalPaise,
           discountPaise: totals.discountPaise,
           shippingPaise: totals.shippingPaise,
@@ -255,20 +295,6 @@ export async function placeOrder(input) {
           },
         },
       });
-
-      // Bump coupon usage.
-      if (coupon) {
-        await tx.coupon.update({
-          where: { id: coupon.id },
-          data: { usedCount: { increment: 1 } },
-        });
-        if (userCoupon) {
-          await tx.userCoupon.update({
-            where: { id: userCoupon.id },
-            data: { useCount: { increment: 1 } },
-          });
-        }
-      }
     });
   } catch (err) {
     if (err.message?.startsWith("OUT_OF_STOCK:")) {
@@ -278,6 +304,12 @@ export async function placeOrder(input) {
         ok: false,
         error: `Sorry, "${product?.name ?? "an item"}" just sold out. Please try again.`,
       };
+    }
+    if (err.message === "COUPON_EXHAUSTED") {
+      return { ok: false, error: "That coupon has just reached its redemption limit." };
+    }
+    if (err.message === "COUPON_USER_EXHAUSTED") {
+      return { ok: false, error: "You have already reached the usage limit for that coupon." };
     }
     console.error("placeOrder failed", { code: err?.code, message: err?.message });
     return { ok: false, error: "Something went wrong. Please try again." };
@@ -361,22 +393,26 @@ export async function cancelOrder(input) {
         throw new Error("ORDER_ALREADY_MOVED");
       }
 
-      // Restore stock atomically. Lines whose product was deleted
-      // (productId NULL via SetNull) are skipped — there is no row left
-      // to hold units, and id: null would fail the update.
-      for (const item of restorableItems(order.items)) {
-        await tx.product.updateMany({
-          where: { id: item.productId },
-          data: { stockQty: { increment: item.qty } },
-        });
+      // Restore stock atomically ONLY if payment was already confirmed (stock was deducted).
+      if (order.paymentStatus === "paid" || order.status !== "pending") {
+        for (const item of restorableItems(order.items)) {
+          await tx.product.updateMany({
+            where: { id: item.productId },
+            data: { stockQty: { increment: item.qty } },
+          });
+        }
       }
 
       // Return coupon usage. Guarded so a restore can never drive
-      // usedCount negative.
+      // usedCount or useCount negative.
       if (order.couponId) {
         await tx.coupon.updateMany({
           where: { id: order.couponId, usedCount: { gt: 0 } },
           data: { usedCount: { decrement: 1 } },
+        });
+        await tx.userCoupon.updateMany({
+          where: { userId: order.userId, couponId: order.couponId, useCount: { gt: 0 } },
+          data: { useCount: { decrement: 1 } },
         });
       }
     });
@@ -388,7 +424,23 @@ export async function cancelOrder(input) {
     return { ok: false, error: "Something went wrong. Please try again." };
   }
 
+  try {
+    await sendOrderCancelledEmail({
+      to: user.email,
+      customerName: user.name,
+      order,
+      cancelledBy: "customer",
+    });
+  } catch (err) {
+    console.error("[mail] Failed sending customer cancellation email", {
+      orderNumber: order.number,
+      message: err?.message,
+    });
+  }
+
   revalidatePath("/account/orders");
   revalidatePath(`/account/orders/${order.number}`);
+  revalidatePath("/admin/orders");
+  revalidatePath("/admin");
   return { ok: true };
 }

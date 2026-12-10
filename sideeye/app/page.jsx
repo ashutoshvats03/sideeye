@@ -14,8 +14,11 @@ import {
   getApprovedRatingMap,
   getCategories,
   getRecentApprovedReviews,
-  listProducts,
+  getFullDropProducts,
 } from "../lib/products.js";
+import { formatProductName } from "../lib/catalog.js";
+import { brandAssetUrl } from "../lib/images.js";
+import { listR2PublicUrls } from "../lib/storage.js";
 
 /**
  * Home page — spec §4 block order:
@@ -28,12 +31,15 @@ import {
 export const dynamic = "force-dynamic";
 
 export default async function Home() {
-  const [bestsellers, categories, reviews, all] = await Promise.all([
+  const [bestsellers, categories, reviews, fullDrop, bannerUrls] = await Promise.all([
     getBestsellers(6),
     getCategories(),
     getRecentApprovedReviews(3),
-    listProducts(),
+    getFullDropProducts(16),
+    listR2PublicUrls("banner"),
   ]);
+
+  console.log(categories);
 
   const bestsellersRatingMap = await getApprovedRatingMap(
     bestsellers.map((p) => p.id),
@@ -45,15 +51,15 @@ export default async function Home() {
 
       <Hero />
 
-      <div className="py-12 md:py-16">
-        <PhotoCarousel slides={buildSlides(all.products)} />
+      <div className="py-16 md:py-16">
+        <PhotoCarousel slides={buildSlides(bannerUrls)} />
       </div>
 
       <Bestsellers products={bestsellers} ratingMap={bestsellersRatingMap} />
       <ShopByCategory categories={categories} />
       <PromiseStrip />
       <ReviewsStrip reviews={reviews} />
-      <PhotoGallery images={buildGallery(all.products)} />
+      <PhotoGallery images={buildGallery(fullDrop)} />
       <Newsletter />
     </div>
   );
@@ -105,11 +111,13 @@ function Hero() {
             deliberate rounded brand tile rather than a cut-out. */}
         <div className="relative mx-auto w-full max-w-sm">
           <Image
-            src="https://pub-7da2b46a971b4215a26bfa306fa51d1d.r2.dev/mvqtbhtz-b512b7396307-mascot-queen.png"
+            src={brandAssetUrl("assets/mascott.PNG")}
             alt="SideEye mascot"
             width={800}
             height={800}
-            preload
+            loading="eager"
+            fetchPriority="high"
+            decoding="async"
             sizes="(min-width: 768px) 40vw, 90vw"
             className="w-full rounded-3xl shadow-xl ring-1 ring-neutral-200"
           />
@@ -120,39 +128,31 @@ function Hero() {
 }
 
 /**
- * Carousel slides, spec §4: "product + lifestyle shots from brand assets".
- *
- * Every slide points at a real product route so the photo is a way into the shop. The one
- * non-product shot (a lifestyle photo with no product of its own) still links to the shop.
+ * Carousel slides: only renders images stored under `banner/` in the `sideeye` R2 bucket.
  */
-function buildSlides(products) {
-  const slides = [];
-
-  for (const product of products.slice(0, 6)) {
-    slides.push({
-      src: product.images?.[0],
-      alt: product.name,
-      caption: product.name,
-      href: `/product/${product.slug}`,
-    });
-  }
-
-  slides.push({
-    src: "https://pub-7da2b46a971b4215a26bfa306fa51d1d.r2.dev/mvqt9ouo-d6cfd9a43496-ring-on-red-satin.jpg",
-    alt: "SideEye ring styled on red satin",
-    caption: "Styled, not stashed.",
-    href: "/shop",
-  });
-
-  return slides.filter((slide) => slide.src);
+function buildSlides(bannerUrls) {
+  return (bannerUrls ?? [])
+    .filter(Boolean)
+    .map((src, idx) => ({
+      src,
+      alt: `SideEye banner ${idx + 1}`,
+      caption: "Styled, not stashed.",
+      href: "/shop",
+    }));
 }
 
-/** Gallery is built from the catalogue itself, so it never shows a dead path. */
+/** Gallery ("The full drop") is built from Eye Special & Baddie products, linking to each product page. */
 function buildGallery(products) {
   return products
     .filter((product) => product.images?.[0])
-    .map((product) => ({
-      src: product.images[0],
-      alt: product.name,
-    }));
+    .map((product) => {
+      const displayName = formatProductName(product.name);
+      return {
+        src: product.images[0],
+        alt: displayName,
+        name: displayName,
+        href: `/product/${product.slug}`,
+        vibes: product.vibes,
+      };
+    });
 }

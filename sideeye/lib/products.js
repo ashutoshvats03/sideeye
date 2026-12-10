@@ -17,11 +17,19 @@
  */
 
 import { prisma } from "./prisma.js";
+import { primaryImage, thumbImage } from "./images.js";
 import {
   buildProductOrderBy,
   buildProductWhere,
   selectRelatedProducts,
 } from "./catalog.js";
+
+function withAngleOneThumb(product) {
+  return {
+    ...product,
+    images: [thumbImage(primaryImage(product.images))],
+  };
+}
 
 /**
  * Fields a product card needs. Keeps list queries narrow and avoids shipping cart data.
@@ -97,7 +105,7 @@ export async function getBestsellers(limit = 6) {
     orderBy: [{ ratingCount: "desc" }, { createdAt: "desc" }],
     take: limit,
   });
-  return products;
+  return products.map(withAngleOneThumb);
 }
 
 /**
@@ -163,7 +171,7 @@ export async function getRelatedProducts(product, limit = 4) {
   return selectRelatedProducts(candidates, {
     excludeSlug: product.slug,
     limit,
-  });
+  }).map(withAngleOneThumb);
 }
 
 /**
@@ -220,15 +228,64 @@ export async function getRecentApprovedReviews(limit = 3) {
  * @param {{categorySlug?: string, vibe?: string, q?: string, sort?: string}} filters
  * @returns {Promise<{products: Array, ratingMap: Map}>}
  */
-export async function listProducts(filters = {}) {
+/**
+ * Bounded showcase products for the home carousel & gallery (angle-1 thumb only).
+ * Avoids fetching the full catalog on `/`.
+ */
+export async function getHomeShowcaseProducts(limit = 8) {
   const products = await prisma.product.findMany({
-    where: buildProductWhere(filters),
+    where: { isActive: true },
     select: CARD_SELECT,
-    orderBy: buildProductOrderBy(filters.sort),
+    orderBy: { createdAt: "desc" },
+    take: limit,
   });
+  return products.map(withAngleOneThumb);
+}
+
+/**
+ * Active "Eye Special" and "Baddie" products for "The full drop" infinite carousel.
+ */
+export async function getFullDropProducts(limit = 16) {
+  const products = await prisma.product.findMany({
+    where: {
+      isActive: true,
+      vibes: { hasSome: ["Eye Special", "Baddie"] },
+    },
+    select: CARD_SELECT,
+    orderBy: { createdAt: "desc" },
+    take: limit,
+  });
+  return products.map(withAngleOneThumb);
+}
+
+/**
+ * Paginated catalogue listing for the shop page and `/api/products`.
+ * Returns angle-1 thumbnails only; detail angles load on `/product/[slug]`.
+ */
+export async function listProducts(filters = {}, opts = {}) {
+  const page = Math.max(1, Number.parseInt(opts.page ?? "1", 10) || 1);
+  const pageSize = Math.min(48, Math.max(1, Number.parseInt(opts.pageSize ?? "16", 10) || 16));
+  const where = buildProductWhere(filters);
+
+  const [rawProducts, totalCount] = await Promise.all([
+    prisma.product.findMany({
+      where,
+      select: CARD_SELECT,
+      orderBy: buildProductOrderBy(filters.sort),
+      skip: (page - 1) * pageSize,
+      take: pageSize,
+    }),
+    prisma.product.count({ where }),
+  ]);
+
+  const products = rawProducts.map(withAngleOneThumb);
 
   return {
     products,
     ratingMap: await getApprovedRatingMap(products.map((p) => p.id)),
+    totalCount,
+    page,
+    pageSize,
+    totalPages: Math.max(1, Math.ceil(totalCount / pageSize)),
   };
 }

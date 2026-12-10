@@ -1,8 +1,10 @@
 import Image from "next/image";
 import Link from "next/link";
 import { formatPaise } from "../lib/money.js";
-import { primaryImage } from "../lib/images.js";
+import { formatProductName } from "../lib/catalog.js";
+import { primaryImage, thumbImage } from "../lib/images.js";
 import WishlistHeart from "./WishlistHeart.jsx";
+import QuickCartCounter from "./QuickCartCounter.jsx";
 
 /**
  * One product in a grid or rail.
@@ -22,8 +24,9 @@ export default function ProductCard({
   className = "",
 }) {
   const { name, slug, pricePaise, mrpPaise, images, vibes, stockQty } = product;
+  const displayName = formatProductName(name);
 
-  const imageSrc = primaryImage(images);
+  const imageSrc = thumbImage(primaryImage(images));
   const soldOut = stockQty === 0;
   const hasDiscount = mrpPaise != null && mrpPaise > pricePaise;
   const discountPercent = hasDiscount
@@ -35,7 +38,7 @@ export default function ProductCard({
       className={`group relative flex flex-col overflow-hidden rounded-2xl border border-border-brand bg-white ${className}`}
     >
       <div className="absolute right-3 top-3 z-10">
-        <WishlistHeart slug={slug} name={name} />
+        <WishlistHeart slug={slug} name={displayName} />
       </div>
       <Link
         href={`/product/${slug}`}
@@ -44,10 +47,12 @@ export default function ProductCard({
         <div className="relative aspect-square w-full overflow-hidden bg-surface">
           <Image
             src={imageSrc}
-            alt={name}
-            width={800}
-            height={800}
-            preload={preload}
+            alt={displayName}
+            width={500}
+            height={500}
+            loading={preload ? "eager" : "lazy"}
+            fetchPriority={preload ? "high" : undefined}
+            decoding="async"
             sizes="(min-width: 1280px) 20vw, (min-width: 768px) 30vw, 50vw"
             className={`h-full w-full object-cover transition duration-300 group-hover:scale-105 ${soldOut ? "opacity-55" : ""}`}
           />
@@ -78,7 +83,7 @@ export default function ProductCard({
           </div>
 
           <h3 className="font-semibold leading-snug text-neutral-900 group-hover:text-brand-dark">
-            {name}
+            {displayName}
           </h3>
 
           <Rating rating={rating} />
@@ -100,6 +105,11 @@ export default function ProductCard({
           </p>
         </div>
       </Link>
+      {!soldOut && (
+        <div className="flex items-center justify-end px-4 pb-3">
+          <QuickCartCounter slug={slug} stockQty={stockQty} name={displayName} />
+        </div>
+      )}
     </article>
   );
 }

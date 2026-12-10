@@ -1,3 +1,10 @@
+# Dependencies & Next.js build artifacts
+node_modules/
+.next/
+.vercel/
+coverage/
+*.tsbuildinfo
+
 # Generated Prisma Client (Prisma 7 requires an explicit generator output path).
 # Regenerate with: bunx prisma generate
 lib/generated/

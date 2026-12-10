@@ -17,6 +17,7 @@ const updateProfileSchema = z.object({
   name: z.unknown(),
   dob: z.unknown(),
   phone: z.unknown(),
+  gender: z.unknown().optional(),
 });
 
 /**
@@ -39,6 +40,7 @@ export async function updateProfile(input) {
       // Stored at UTC midnight so the date renders identically everywhere.
       dateOfBirth: checked.data.dob ? new Date(`${checked.data.dob}T00:00:00Z`) : null,
       phone: checked.data.phone ?? null,
+      gender: checked.data.gender ?? null,
     },
   });
 

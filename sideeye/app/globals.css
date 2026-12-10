@@ -43,3 +43,29 @@ body {
   font-weight: 900;
   letter-spacing: -0.01em;
 }
+
+@keyframes sideeye-marquee {
+  0% {
+    transform: translateX(0);
+  }
+  100% {
+    transform: translateX(-50%);
+  }
+}
+
+.animate-drop-marquee {
+  display: flex;
+  width: max-content;
+  animation: sideeye-marquee 38s linear infinite;
+}
+
+.animate-drop-marquee:hover,
+.animate-drop-marquee:focus-within {
+  animation-play-state: paused;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-drop-marquee {
+    animation: none;
+  }
+}

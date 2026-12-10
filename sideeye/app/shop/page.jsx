@@ -1,8 +1,9 @@
 import Image from "next/image";
 import Link from "next/link";
-import ProductCard from "../../components/ProductCard.jsx";
 import ShopFilters from "../../components/ShopFilters.jsx";
+import ShopGrid from "../../components/ShopGrid.jsx";
 import { getCategories, listProducts } from "../../lib/products.js";
+import { brandAssetUrl } from "../../lib/images.js";
 import { parseShopParams, hasActiveFilters } from "../../lib/shop-filters.js";
 
 export const metadata = {
@@ -30,7 +31,7 @@ function ShopEmptyState({ state, categories }) {
           brand tile (same treatment as the home hero) rather than a cut-out. Without the
           tile it dissolves into the light surface and reads as a missing image. */}
       <Image
-        src="https://pub-7da2b46a971b4215a26bfa306fa51d1d.r2.dev/mvqtbhtz-b512b7396307-mascot-queen.png"
+        src={brandAssetUrl("assets/mascott.PNG")}
         alt=""
         width={800}
         height={800}
@@ -69,13 +70,16 @@ export default async function ShopPage({ searchParams }) {
   const state = parseShopParams(params);
 
   // `parseShopParams` calls its output `category`; `buildProductWhere` expects `categorySlug`.
-  const [{ products, ratingMap }, categories] = await Promise.all([
-    listProducts({
-      categorySlug: state.category,
-      vibe: state.vibe,
-      q: state.q,
-      sort: state.sort,
-    }),
+  const [{ products, ratingMap, totalCount, pageSize }, categories] = await Promise.all([
+    listProducts(
+      {
+        categorySlug: state.category,
+        vibe: state.vibe,
+        q: state.q,
+        sort: state.sort,
+      },
+      { page: 1, pageSize: 16 },
+    ),
     getCategories(),
   ]);
 
@@ -96,26 +100,21 @@ export default async function ShopPage({ searchParams }) {
       <ShopFilters
         categories={categories}
         state={state}
-        resultCount={products.length}
+        resultCount={totalCount}
       />
 
       <div className="mt-8">
         {products.length === 0 ? (
           <ShopEmptyState state={state} categories={categories} />
         ) : (
-          <ul
-            className="grid grid-cols-2 gap-4 sm:gap-6 md:grid-cols-3 lg:grid-cols-4"
-            aria-label="Products"
-          >
-            {products.map((product) => (
-              <li key={product.id} className="h-full">
-                <ProductCard
-                  product={product}
-                  rating={ratingMap.get(product.id)}
-                />
-              </li>
-            ))}
-          </ul>
+          <ShopGrid
+            key={`${state.category}|${state.vibe}|${state.q}|${state.sort}`}
+            initialProducts={products}
+            initialRatings={Object.fromEntries(ratingMap)}
+            totalCount={totalCount}
+            pageSize={pageSize}
+            filters={state}
+          />
         )}
       </div>
 

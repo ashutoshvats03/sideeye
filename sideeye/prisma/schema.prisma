@@ -35,8 +35,9 @@ model User {
   name          String?
   email         String    @unique
   phone         String?
-  // Optional birthday, set by the user on /account. Nullable, no backfill.
+  // Optional birthday & gender, set by the user on /account. Nullable, no backfill.
   dateOfBirth   DateTime?
+  gender        String?
   passwordHash  String?
   role          String    @default("customer") // customer | admin
   avatar        String?
@@ -144,6 +145,10 @@ model Coupon {
   // express a relative column default, so this stays app-enforced, NOT NULL.
   expiresAt       DateTime
   isActive        Boolean   @default(true)
+  // Audience targeting: "all" | "orders_lt" | "orders_gt" | "gender" | "users"
+  targetMode       String    @default("all")
+  targetOrderCount Int?
+  targetGender     String?
   createdAt       DateTime  @default(now())
   updatedAt       DateTime  @updatedAt
 
@@ -182,8 +187,8 @@ model Order {
   status String @default("pending")
   // COD | RAZORPAY (Razorpay deferred per spec §11; v1 ships COD only)
   paymentMethod String  @default("COD")
-  // pending | paid | failed | refunded
-  paymentStatus String  @default("pending")
+  // waiting | pending | paid | failed | refunded
+  paymentStatus String  @default("waiting")
 
   subtotalPaise  Int
   discountPaise  Int @default(0)
@@ -200,6 +205,11 @@ model Order {
   addressSnapshot Json
   // [{ status, at, note }] appended as the order advances.
   timeline        Json    @default("[]")
+
+  // Set when the shopper is redirected to WhatsApp at checkout; drives the
+  // 10-minute unpaid reminder email if admin hasn't confirmed payment yet.
+  whatsappRedirectedAt  DateTime?
+  paymentReminderSentAt DateTime?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt

@@ -52,14 +52,30 @@ export async function POST(request) {
   const coupon = await prisma.coupon.findUnique({ where: { code } });
 
   let userCoupon = null;
+  let userOrderCount = 0;
   if (coupon && userId) {
-    userCoupon = await prisma.userCoupon.findUnique({
-      where: { userId_couponId: { userId, couponId: coupon.id } },
-    });
+    const [uc, orderCount] = await Promise.all([
+      prisma.userCoupon.findUnique({
+        where: { userId_couponId: { userId, couponId: coupon.id } },
+      }),
+      prisma.order.count({
+        where: { userId, status: { notIn: ["cancelled", "refunded"] } },
+      }),
+    ]);
+    userCoupon = uc;
+    userOrderCount = orderCount;
   }
 
   try {
-    const valid = validateCoupon({ code, userId, subtotalPaise, coupon, userCoupon });
+    const valid = validateCoupon({
+      code,
+      userId,
+      subtotalPaise,
+      coupon,
+      userCoupon,
+      userOrderCount,
+      userGender: user?.gender ?? null,
+    });
     const totals = computeTotals(lineItems, valid);
     return NextResponse.json({
       ok: true,

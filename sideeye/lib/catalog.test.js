@@ -17,6 +17,7 @@ import {
   buildProductOrderBy,
   isVisibleProduct,
   selectRelatedProducts,
+  formatProductName,
 } from "./catalog.js";
 
 test("the five locked vibe labels are exported in spec order", () => {
@@ -169,4 +170,11 @@ test("the related rail preserves the order it was given", () => {
   expect(
     selectRelatedProducts(candidates, { excludeSlug: "nope" }).map((p) => p.slug),
   ).toEqual(["z-first", "a-second"]);
+});
+
+test("formatProductName strips Category-NNN- prefixes after two hyphens", () => {
+  expect(formatProductName("Earring-004-Emerald Stem Tulip")).toBe("Emerald Stem Tulip");
+  expect(formatProductName("Ring-012-Ruby-Ember")).toBe("Ruby-Ember");
+  expect(formatProductName("Ruby Ember Ring")).toBe("Ruby Ember Ring");
+  expect(formatProductName("Anti-Tarnish-Gold Ring")).toBe("Anti-Tarnish-Gold Ring");
 });

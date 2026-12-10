@@ -7,6 +7,7 @@ import ProductCard from "../../../components/ProductCard.jsx";
 import Reviews from "../../../components/Reviews.jsx";
 import { getCurrentUser } from "../../../lib/guards.js";
 import { formatPaise } from "../../../lib/money.js";
+import { formatProductName } from "../../../lib/catalog.js";
 import {
   getActiveProductBySlug,
   getApprovedRatingMap,
@@ -32,7 +33,7 @@ export async function generateMetadata({ params }) {
   const product = await getActiveProductBySlug(slug);
   if (!product) return { title: "Piece not found — SideEye" };
   return {
-    title: `${product.name} — SideEye`,
+    title: `${formatProductName(product.name)} — SideEye`,
     description: product.description?.slice(0, 155) ?? undefined,
   };
 }
@@ -61,6 +62,8 @@ export default async function ProductPage({ params }) {
     ? Math.round((discountPaise / mrpPaise) * 100)
     : 0;
 
+  const displayName = formatProductName(product.name);
+
   return (
     <div className="mx-auto max-w-6xl px-4 py-8 sm:px-6 lg:px-8">
       <nav aria-label="Breadcrumb" className="mb-6 text-sm text-neutral-600">
@@ -81,18 +84,18 @@ export default async function ProductPage({ params }) {
           </li>
           <li aria-hidden="true">/</li>
           <li aria-current="page" className="font-semibold text-neutral-900">
-            {product.name}
+            {displayName}
           </li>
         </ol>
       </nav>
 
-      <div className="grid gap-10 lg:grid-cols-2">
-        <Gallery images={product.images} alt={product.name} />
+      <div className="grid gap-10 lg:grid-cols-2 lg:items-start">
+        <Gallery images={product.images} alt={displayName} />
 
         <div className="space-y-6">
           <div>
             <h1 className="font-display text-3xl leading-tight sm:text-4xl">
-              {product.name}
+              {displayName}
             </h1>
 
             <div className="mt-3 flex flex-wrap items-baseline gap-3">

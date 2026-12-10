@@ -4,6 +4,7 @@ import { headers } from "next/headers";
 import { getCurrentUser } from "../lib/guards.js";
 import { sanitizeCallbackUrl } from "../lib/protected.js";
 import { isAdminRole } from "../lib/roles.js";
+import { brandAssetUrl } from "../lib/images.js";
 import CartBadge from "./CartBadge.jsx";
 
 /**
@@ -35,15 +36,16 @@ export default async function SiteHeader() {
 
   return (
     <header className="border-b border-neutral-200 bg-white">
-      <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 py-3 sm:px-6">
+      <div className="mx-auto  flex max-w-6xl items-center justify-between gap-4 px-4 py-3 sm:px-6">
         <Link href="/" className="flex items-center gap-2 h-20 scale-150">
           <Image
-            src="https://pub-7da2b46a971b4215a26bfa306fa51d1d.r2.dev/mvqtbh4z-32e8064de49b-brand_logo.png"
+
+            src={brandAssetUrl("assets/logo.PNG")}
             alt="SideEye"
             width={106}
             height={106}
             preload
-            className="h-15 w-auto"
+            className="h-10 w-auto"
           />
         </Link>
 
