@@ -8,6 +8,7 @@ import { FREE_SHIPPING_ABOVE_PAISE } from "../lib/pricing.js";
 import { MAX_QTY_PER_LINE } from "../lib/cart.js";
 import { readCart, updateItem, removeItem, clearCart } from "../lib/cart-storage.js";
 import { primaryImage, brandAssetUrl } from "../lib/images.js";
+import { formatProductName } from "../lib/catalog.js";
 
 /**
  * The cart page body.
@@ -140,7 +141,7 @@ export default function CartClient() {
 
   return (
     <div className="grid gap-8 lg:grid-cols-[1fr_360px]">
-      <div>
+      <div className="min-w-0">
         <div className="mb-4 flex items-center justify-between">
           <p className="text-sm text-neutral-600" aria-live="polite">
             {lines.length} {lines.length === 1 ? "item" : "items"} in your bag
@@ -154,50 +155,52 @@ export default function CartClient() {
           </button>
         </div>
         <ul className="space-y-4" aria-label="Items in your bag">
-          {lines.map(({ product, qty }) => (
+          {lines.map(({ product, qty }) => {
+            const displayName = formatProductName(product.name);
+            return (
             <li
               key={product.slug}
-              className="flex gap-4 rounded-3xl bg-white p-4 ring-1 ring-neutral-200"
+              className="flex gap-3 rounded-3xl bg-white p-3.5 ring-1 ring-neutral-200 sm:gap-4 sm:p-4"
             >
               <Link
                 href={`/product/${product.slug}`}
-                className="h-24 w-24 shrink-0 overflow-hidden rounded-2xl bg-surface"
+                className="h-20 w-20 shrink-0 overflow-hidden rounded-2xl bg-surface sm:h-24 sm:w-24"
               >
                 <Image
                   src={primaryImage(product.images)}
-                  alt={product.name}
+                  alt={displayName}
                   width={192}
                   height={192}
                   className="h-full w-full object-cover"
                 />
               </Link>
 
-              <div className="flex flex-1 flex-col">
+              <div className="flex min-w-0 flex-1 flex-col">
                 <div>
                   <Link
                     href={`/product/${product.slug}`}
-                    className="font-bold hover:text-brand"
+                    className="block truncate font-bold hover:text-brand"
                   >
-                    {product.name}
+                    {displayName}
                   </Link>
                   <p className="text-sm text-neutral-600">
                     {formatPaise(product.pricePaise)}
                   </p>
                 </div>
 
-                <div className="mt-auto flex items-center gap-3 pt-3">
+                <div className="mt-auto flex flex-wrap items-center gap-2 pt-3 sm:gap-3">
                   <div className="flex items-center rounded-xl border-2 border-neutral-900">
                     <button
                       type="button"
                       onClick={() => changeQty(product.slug, qty - 1)}
                       disabled={qty <= 1}
-                      aria-label={`Decrease quantity of ${product.name}`}
-                      className="px-3 py-1.5 text-lg font-bold transition hover:bg-neutral-900 hover:text-white disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-inherit focus-visible:outline focus-visible:outline-4 focus-visible:outline-offset-2 focus-visible:outline-brand-red"
+                      aria-label={`Decrease quantity of ${displayName}`}
+                      className="px-2.5 py-1 text-base font-bold transition hover:bg-neutral-900 hover:text-white disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-inherit focus-visible:outline focus-visible:outline-4 focus-visible:outline-offset-2 focus-visible:outline-brand-red sm:px-3 sm:py-1.5 sm:text-lg"
                     >
                       &minus;
                     </button>
                     <span
-                      className="min-w-8 text-center font-bold"
+                      className="min-w-7 text-center text-sm font-bold sm:min-w-8 sm:text-base"
                       aria-live="polite"
                       aria-label={`Quantity ${qty}`}
                     >
@@ -207,8 +210,8 @@ export default function CartClient() {
                       type="button"
                       onClick={() => changeQty(product.slug, qty + 1)}
                       disabled={qty >= Math.min(MAX_QTY_PER_LINE, product.stockQty)}
-                      aria-label={`Increase quantity of ${product.name}`}
-                      className="px-3 py-1.5 text-lg font-bold transition hover:bg-neutral-900 hover:text-white disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-inherit focus-visible:outline focus-visible:outline-4 focus-visible:outline-offset-2 focus-visible:outline-brand-red"
+                      aria-label={`Increase quantity of ${displayName}`}
+                      className="px-2.5 py-1 text-base font-bold transition hover:bg-neutral-900 hover:text-white disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-inherit focus-visible:outline focus-visible:outline-4 focus-visible:outline-offset-2 focus-visible:outline-brand-red sm:px-3 sm:py-1.5 sm:text-lg"
                     >
                       +
                     </button>
@@ -216,8 +219,8 @@ export default function CartClient() {
                   <button
                     type="button"
                     onClick={() => dropLine(product.slug)}
-                    aria-label={`Remove ${product.name} from bag`}
-                    className="rounded-xl border-2 border-neutral-300 px-3 py-1.5 text-sm font-bold text-neutral-600 transition hover:border-brand hover:text-brand focus-visible:outline focus-visible:outline-4 focus-visible:outline-offset-2 focus-visible:outline-brand-red"
+                    aria-label={`Remove ${displayName} from bag`}
+                    className="rounded-xl border-2 border-neutral-300 px-2.5 py-1 text-xs font-bold text-neutral-600 transition hover:border-brand hover:text-brand focus-visible:outline focus-visible:outline-4 focus-visible:outline-offset-2 focus-visible:outline-brand-red sm:px-3 sm:py-1.5 sm:text-sm"
                   >
                     Remove
                   </button>
@@ -227,7 +230,8 @@ export default function CartClient() {
                 </div>
               </div>
             </li>
-          ))}
+            );
+          })}
         </ul>
       </div>
 

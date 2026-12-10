@@ -36,16 +36,15 @@ export default async function SiteHeader() {
 
   return (
     <header className="border-b border-neutral-200 bg-white">
-      <div className="mx-auto  flex max-w-6xl items-center justify-between gap-4 px-4 py-3 sm:px-6">
-        <Link href="/" className="flex items-center gap-2 h-20 scale-150">
+      <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 py-2.5 sm:px-6 sm:py-3">
+        <Link href="/" className="flex shrink-0 items-center">
           <Image
-
             src={brandAssetUrl("assets/logo.PNG")}
             alt="SideEye"
             width={106}
             height={106}
             preload
-            className="h-10 w-auto"
+            className="h-9 w-auto object-contain sm:h-12 md:h-14"
           />
         </Link>
 
