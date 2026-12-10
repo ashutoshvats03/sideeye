@@ -27,7 +27,7 @@ function loadDraft() {
 const LOGO_URL = brandAssetUrl("assets/logo.PNG");
 
 function buildWhatsAppUrl({ whatsappNumber, orderNumber, totalPaise, lines, customerName }) {
-  const itemLines = lines.map((l) => `• ${l.name} × ${l.qty}`).join("\n");
+  const itemLines = lines.map((l) => `• ${formatProductName(l.name)} × ${l.qty}`).join("\n");
   const message = [
     `Hi SideEye! I just placed order *${orderNumber}* for *${formatPaise(totalPaise)}*.`,
     customerName ? `Name: ${customerName}` : null,
@@ -40,10 +40,13 @@ function buildWhatsAppUrl({ whatsappNumber, orderNumber, totalPaise, lines, cust
     .filter((line) => line !== null)
     .join("\n");
 
-  const params = new URLSearchParams();
-  if (whatsappNumber) params.set("phone", whatsappNumber);
-  params.set("text", message);
-  return `https://api.whatsapp.com/send?${params.toString()}`;
+  const phone = String(
+    whatsappNumber || process.env.NEXT_PUBLIC_WHATSAPP_NUMBER || "",
+  ).replace(/\D/g, "");
+  const encoded = encodeURIComponent(message);
+  return phone
+    ? `https://wa.me/${phone}?text=${encoded}`
+    : `https://wa.me/?text=${encoded}`;
 }
 
 export default function CheckoutForm({
@@ -611,7 +614,18 @@ export default function CheckoutForm({
           aria-labelledby="whatsapp-modal-title"
           className="fixed inset-0 z-50 flex items-center justify-center bg-neutral-950/60 p-4 backdrop-blur-sm"
         >
-          <div className="w-full max-w-md rounded-3xl border border-border-brand bg-white p-6 text-center shadow-2xl sm:p-8">
+          <div className="relative w-full max-w-md rounded-3xl border border-border-brand bg-white p-6 text-center shadow-2xl sm:p-8">
+            <button
+              type="button"
+              aria-label="Close and go to home page"
+              onClick={() => {
+                setWhatsappRedirect(null);
+                router.push("/");
+              }}
+              className="absolute right-4 top-4 flex h-8 w-8 items-center justify-center rounded-full border border-neutral-200 text-lg font-bold text-neutral-600 transition hover:bg-neutral-100 hover:text-neutral-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-red"
+            >
+              ×
+            </button>
             <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl bg-surface p-2 ring-1 ring-border-brand">
               <Image
                 src={LOGO_URL}

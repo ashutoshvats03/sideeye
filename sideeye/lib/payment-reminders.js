@@ -32,11 +32,11 @@ export function buildOrderWhatsAppUrl({
     .filter((line) => line !== null)
     .join("\n");
 
-  const params = new URLSearchParams();
   const phone = getWhatsAppNumber();
-  if (phone) params.set("phone", phone);
-  params.set("text", message);
-  return `https://api.whatsapp.com/send?${params.toString()}`;
+  const encoded = encodeURIComponent(message);
+  return phone
+    ? `https://wa.me/${phone}?text=${encoded}`
+    : `https://wa.me/?text=${encoded}`;
 }
 
 /**
