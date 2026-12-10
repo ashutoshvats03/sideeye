@@ -115,13 +115,22 @@ export async function getBestsellers(limit = 6) {
  */
 export async function getCategories() {
   const categories = await prisma.category.findMany({
+    where: {
+      products: {
+        some: { isActive: true, stockQty: { gt: 0 } },
+      },
+    },
     orderBy: { sortOrder: "asc" },
     select: {
       id: true,
       name: true,
       slug: true,
       image: true,
-      _count: { select: { products: { where: { isActive: true } } } },
+      _count: {
+        select: {
+          products: { where: { isActive: true, stockQty: { gt: 0 } } },
+        },
+      },
     },
   });
   return categories.map((c) => ({
